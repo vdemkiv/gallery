@@ -334,6 +334,33 @@ C.museum=function(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;
   return {areas:S.areas(.75),eye:1.6,start:{pos:V(0,1.6,-1.5),look:V(0,1.8,-52)},
     views:[{label:'Corridor',pos:V(0,1.6,-1.5),look:V(0,1.8,-48)},{label:'Skylit hall',pos:V(-4.6,1.6,-33.4),look:V(4,2,-47)}]};
 };
+/* ---------- wall text: a statement lettered straight onto the wall, like vinyl in a museum ----------
+   st = {title, paras:[...], credit}. Centred on (at, y) of the wall, w metres wide. */
+function wallText(ctx,S,cell,side,at,y,st,o){const THREE=ctx.THREE;o=o||{};
+  const W=o.w||1.5,PPM=1400,cw=Math.round(W*PPM),pad=8,ink=o.ink||'#34312d',grey=o.grey||'#77726b';
+  const fam='"Helvetica Neue",Helvetica,Arial,sans-serif',body=54,lh=Math.round(body*1.6),tsz=50,csz=40;
+  const c=document.createElement('canvas'),g=c.getContext('2d');
+  const wrap=(t,font)=>{g.font=font;const out=[];let line='';t.split(/\s+/).forEach(w=>{const tr=line?line+' '+w:w;if(g.measureText(tr).width>cw-2*pad&&line){out.push(line);line=w;}else line=tr;});if(line)out.push(line);return out;};
+  const bf=`300 ${body}px ${fam}`,cf=`italic 300 ${csz}px ${fam}`;
+  const P=st.paras.map(t=>wrap(t,bf)),C=st.credit?wrap(st.credit,cf):[];
+  let h=tsz*1.2+lh*1.1;P.forEach((L,i)=>{h+=L.length*lh+(i<P.length-1?lh*.55:0);});if(C.length)h+=lh*.9+C.length*csz*1.5;
+  c.width=cw;c.height=Math.ceil(h+2*pad);
+  g.textBaseline='top';let yy=pad;
+  g.fillStyle=ink;g.font=`400 ${tsz}px ${fam}`;if('letterSpacing' in g)g.letterSpacing='12px';g.fillText((st.title||'').toUpperCase(),pad,yy);if('letterSpacing' in g)g.letterSpacing='0px';
+  yy+=tsz*1.2+lh*1.1;g.font=bf;
+  P.forEach((L,i)=>{L.forEach(l=>{g.fillText(l,pad,yy);yy+=lh;});if(i<P.length-1)yy+=lh*.55;});
+  if(C.length){yy+=lh*.9;g.font=cf;g.fillStyle=grey;C.forEach(l=>{g.fillText(l,pad,yy);yy+=csz*1.5;});}
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=ctx.renderer&&ctx.renderer.capabilities?ctx.renderer.capabilities.getMaxAnisotropy():8;t.minFilter=THREE.LinearMipmapLinearFilter;
+  const H=c.height/PPM,m=new THREE.Mesh(new THREE.PlaneGeometry(W,H),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,toneMapped:false}));
+  m.renderOrder=2;m.raycast=()=>{};S.place(m,S.frame(S.cells[cell],side),at,y,.012);ctx.scene.add(m);
+  // the same words as a quiet reading panel, for small screens
+  const esc=v=>String(v).replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[ch]);
+  if(!document.getElementById('rm-st-css')){const css=document.createElement('style');css.id='rm-st-css';css.textContent='.rm-st{position:fixed;inset:0;display:grid;place-items:center;padding:72px 16px 16px;pointer-events:none;z-index:5}.rm-st[hidden]{display:none}.rm-st .box{pointer-events:auto;position:relative;width:min(560px,100%);max-height:calc(100vh - 110px);overflow:auto;background:rgba(246,243,238,.94);color:#34312d;border-radius:4px;padding:34px 34px 28px;box-shadow:0 10px 40px rgba(0,0,0,.18);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:300}.rm-st h2{margin:0 0 18px;font-weight:400;font-size:13px;letter-spacing:.3em;text-transform:uppercase}.rm-st p{margin:0 0 12px;font-size:16px;line-height:1.65}.rm-st .cr{margin-top:18px;font-size:13px;font-style:italic;color:#77726b}.rm-st .x{position:absolute;top:8px;right:8px;width:34px;height:34px;padding:0;border:0;background:none;color:#34312d;font-size:22px;line-height:1;cursor:pointer;border-radius:50%}.rm-st .x:focus-visible{outline:2px solid #8a7b66}';document.head.appendChild(css);}
+  const ov=document.createElement('div');ov.className='rm-st';ov.hidden=true;ov.setAttribute('role','dialog');ov.setAttribute('aria-label',(st.title||'Statement'));
+  ov.innerHTML='<div class="box"><button class="x" type="button" aria-label="Close">×</button><h2>'+esc(st.title||'')+'</h2>'+st.paras.map(t=>'<p>'+esc(t)+'</p>').join('')+(st.credit?'<p class="cr">'+esc(st.credit)+'</p>':'')+'</div>';
+  document.body.appendChild(ov);const close=()=>{ov.hidden=true;};ov.querySelector('.x').onclick=close;
+  addEventListener('keydown',e=>{if(e.key==='Escape')close();});document.addEventListener('pointerdown',e=>{if(!ov.hidden&&!e.target.closest('.rm-st .box'))close();},true);
+  return {mesh:m,open:()=>{setTimeout(()=>{ov.hidden=false;},1300);}};}
 /* ---------- Brickell: a high-floor gallery over Biscayne Bay for Half Fruit. Room A holds the nine as hung at photoMIAMI; room B, through an opening, hangs all ten large. ---------- */
 C.brickell=function(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;
   const wall=M.whitePaint(),floor=M.greyConcreteFloor('#cfc9bf'),ceil=K.mat({color:0xf6f5f2,rough:1}),alu=new THREE.MeshStandardMaterial({color:0x2b2b2a,roughness:.35,metalness:.6});
@@ -359,9 +386,11 @@ C.brickell=function(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;
   big.slice(3,7).forEach((w,i)=>S.hang('B','N',runN[i],Y,w));
   big.slice(7,10).forEach((w,i)=>S.hang('B','E',runE[i],Y,w));
   benchAt(ctx,[[-.8,4,Math.PI/2,1.8],[-2.5,-5.3,0,2.4]],0x2f2a25);
+  // the artist's statement, lettered on the north wall of room A, beside the doorway
+  const TX=2.1,ST=cfg.statement?wallText(ctx,S,'A','N',TX,1.5,cfg.statement,{w:1.5}):null;
   return {areas:S.areas(.7),eye:1.6,
     start:{pos:V(2.6,1.6,6.6),look:V(-4.5,1.6,3.2)},
-    views:[{label:'The nine',pos:V(-1.3,1.6,4),look:V(-4.5,1.6,4)},{label:'The bay',pos:V(1.2,1.6,4),look:V(12,1.3,4)},{label:'All ten',pos:V(-1.5,1.6,-1.6),look:V(-3,1.62,-10.3)}]};
+    views:[{label:'The nine',pos:V(-1.3,1.6,4),look:V(-4.5,1.6,4)},{label:'The bay',pos:V(1.2,1.6,4),look:V(12,1.3,4)},{label:'All ten',pos:V(-1.5,1.6,-1.6),look:V(-3,1.62,-10.3)}].concat(cfg.statement?[{label:'Statement',pos:V(TX,1.6,1.9),look:V(TX,1.5,0),then:ST&&ST.open}]:[])};
 };
 C.ny=C.newYork||(R.CITIES&&R.CITIES.newYork);C.la=C.losAngeles;
 })();

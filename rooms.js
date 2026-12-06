@@ -347,7 +347,7 @@ function run(cfg){
   prevB.onclick=()=>viewWork((focused+works.length-1)%works.length);
   nextB.onclick=()=>viewWork((focused+1)%works.length);
   if(works.length<2){prevB.hidden=true;nextB.hidden=true;}
-  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);};views.appendChild(b);});
+  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);if(v.then)v.then();};views.appendChild(b);});
 
   ROOMS.jump=(p,l)=>{route=[];tgt.pos.set(p[0],EYE,p[2]);cur.pos.copy(tgt.pos);const a=yawPitchTo(cur.pos,new THREE.Vector3(...l));cur.yaw=tgt.yaw=a.yaw;cur.pitch=tgt.pitch=a.pitch;unfocus();hint.classList.add('gone');};
   ROOMS.camera=camera;ROOMS.works=works;

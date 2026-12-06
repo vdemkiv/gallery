@@ -250,6 +250,7 @@ def room_page(fname, text, cfg, info, all_rooms):
         '<p class="by">Volodymyr Demkiv · 3D gallery room</p>',
         "<p>%s</p>" % esc(info["text"]),
         "<p>%s</p>" % note,
+        *(["<h2>Statement</h2>"] + ["<p>%s</p>" % esc(p) for p in info.get("statement", [])] if info.get("statement") else []),
         "<h2>Works in this room</h2>",
         "<ol>%s</ol>" % "".join(items),
         "<h2>More</h2>",
