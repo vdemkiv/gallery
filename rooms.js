@@ -335,7 +335,7 @@ function run(cfg){
     const can=new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:.38,metalness:.6});can.userData.fixture=true;
     const ray=new THREE.Raycaster();const solids=[];scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.material.transparent&&!o.userData.art)solids.push(o);});
     // art lighting after the usual rule: track heads on the ceiling, aimed about 30 degrees from vertical, warm white (about 3000K),
-    // even edge to edge with little spill; one head for squarish prints, two for wide ones
+    // even edge to edge with little spill; one head with an oval beam for wide prints (two side by side left a heart-shaped pool), three for the wall-sized ones
     const T30=Math.tan(30*Math.PI/180),up=new THREE.Vector3(0,1,0);
     ROOMS.heads=(ROOMS.extraHeads||[]).slice();
     // every spotlight hangs from a black track along the wall. On a flat ceiling the track is fixed to it; under a vault or a roof it hangs on rods.
@@ -349,7 +349,7 @@ function run(cfg){
     works.forEach(w=>{const c=w.center,n=w.normal;const side=new THREE.Vector3().crossVectors(up,n).normalize();
       const probe=c.clone().addScaledVector(n,1.0);ray.set(probe,up);ray.far=8;const hit=ray.intersectObjects(solids,false)[0];
       const ceil=hit?hit.point.y:c.y+2.2;const fy=Math.min(ceil-.12,c.y+2.6);const out=Math.max(.6,(fy-c.y)*T30*(w.FH>1.8?1.75:1));
-      const heads=w.FW>2.6?[-w.FW*.33,0,w.FW*.33]:(w.FW/w.FH>1.3)?[-w.FW/4,w.FW/4]:[0];
+      const heads=w.FW>2.6?[-w.FW*.33,0,w.FW*.33]:[0];
       const rail=w.noHead?null:railFor(w,c.clone().addScaledVector(n,out),side,heads[heads.length-1],ceil);
       heads.forEach(dx=>{const tgtP=c.clone().addScaledVector(side,dx);
         const lp=tgtP.clone().addScaledVector(n,out);lp.y=fy;ROOMS.heads.push({p:lp.toArray(),t:tgtP.toArray(),hw:w.FW/2/heads.length,hh:w.FH/2,k:heads.length});if(w.noHead)return;

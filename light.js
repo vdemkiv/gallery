@@ -133,4 +133,4 @@ L.dump=function(level){const THREE=window.THREE,scene=R.scene,lay=L.lay(THREE,sc
   const heads=(R.heads||[]).flatMap(h=>[...h.p,...h.t,h.hw,h.hh,h.k]);
   return {eyes:(L.eyes||[]).flat(),W:lay.W,H:lay.H,key:lay.key,level,T,C,heads,gw:!!window.FLOORS.levels[level].glassWall,sun:(window.FLOORS.levels[level].sun||{}).intensity||.95};};
 })();
-window.LIGHT.key={"3":[625979,"0f6736"],"4":[92014,"b93565"],"7":[819930,"48f07e"],"2":[984551,"34456b"],"5":[608963,"3c2615"],"6":[456447,"0d1dce"]};
+window.LIGHT.key={"3":[967405,"0cbef1"],"4":[27813,"52b962"],"7":[425984,"429ed6"],"2":[554840,"dd2f73"],"5":[608963,"62fbad"],"6":[693194,"c73f50"]};
