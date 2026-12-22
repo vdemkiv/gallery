@@ -217,12 +217,12 @@ function run(cfg){
   const loader=new THREE.TextureLoader();
   // ---- lazy prints (cfg.lazy): size 1 for the walls around you, size 2 for the print you stand in front of ----
   const small=Math.min(screen.width,screen.height)<600;const NEAR=small?14:26,FAR=small?20:34;
-  const sizeOf=(w,t)=>/[?&]format=\d+w/.test(w.file)?w.file.replace(/format=\d+w/,'format='+(t>1?(small?1500:2500):(small?750:1000))+'w'):w.file;
+  const sizeOf=(w,t)=>/[?&]format=\d+w/.test(w.file)?w.file.replace(/format=\d+w/,'format='+(t>1?(small?1500:2500):(small?750:1000))+'w'):w.file.replace(/-1000w\.jpg$/,t>1?(small?'-1000w.jpg':'-2000w.jpg'):'-1000w.jpg');
   const lazyMgr=new THREE.LoadingManager(),lazyLoader=new THREE.TextureLoader(lazyMgr);let busy=0;
   function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;w.img.material.needsUpdate=true;if(old&&old!==t&&old!==w.low)old.dispose();w.tier=tier;
     const c=new THREE.Color(cfg.printTint||0xdcd8d0);w.img.material.color.copy(c);}
   // a small copy of every print on the floor is loaded at the start and kept, so no frame is ever empty, however far away
-  const lowUrl=w=>w.file.replace(/([?&]format=)\d+w/,(m,q)=>q+'500w');let lows=0;
+  const lowUrl=w=>w.file.replace(/([?&]format=)\d+w/,(m,q)=>q+'500w').replace(/-1000w\.jpg$/,'-500w.jpg');let lows=0;
   function fetchLow(w,cb){w.lowing=true;lows++;lazyLoader.load(lowUrl(w),async t=>{if(t.image.decode)try{await t.image.decode();}catch(e){}lows--;w.lowing=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;w.low=t;
       if(!w.img.material.map){const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.02)){w.a=a;w.fit(a);}put(w,t,0);}if(cb)cb();},undefined,()=>{lows--;w.lowing=false;w.lowFail=(w.lowFail||0)+1;w.lowRetry=performance.now()+2500*w.lowFail;if(cb)cb();});}
   function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.low&&lowUrl(w)===u){put(w,w.low,tier);if(cb)cb();return;}if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
