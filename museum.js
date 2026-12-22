@@ -108,9 +108,9 @@ TOD.start=function(THREE,scene){const C=(r,g,b)=>new THREE.Color(r,g,b),W=C(1,1,
       if(o.k==='skylight')m.color.copy(o.c0).lerp(C(1,.62,.42),s.dusk*.55).lerp(C(.010,.017,.042),s.night);});
     fl.material.opacity=.19*q;fl.visible=q>.01;};
   TOD.apply(TOD.state());
-  // with the page left open, the light moves on with the clock; the bounce light is taken again once you stand still
-  let baked=TOD.now.room+TOD.now.night,was=null;
-  if(TOD.asked==null)setInterval(()=>{const s=TOD.state();if(Math.abs(s.alt-TOD.now.alt)<.05&&Math.abs(s.room-TOD.now.room)<.002)return;TOD.apply(s);const p=R.camera.position,k=p.x+','+p.z;if(Math.abs(s.room+s.night-baked)>.06&&k===was&&R.rebake){baked=s.room+s.night;R.rebake();}was=k;},20000);};
+  // with the page left open, the light moves on with the clock. The bounce light was taken once when the doors opened, so it is only turned up or down
+  let pr=null;scene.traverse(o=>{if(o.isLightProbe)pr=o;});const f=s=>.3+.7*s.room,p0=pr&&pr.intensity,f0=f(TOD.now);TOD.follow=s=>{TOD.apply(s);if(pr)pr.intensity=p0*f(s)/f0;};
+  if(TOD.asked==null)setInterval(()=>{const s=TOD.state();if(Math.abs(s.alt-TOD.now.alt)>.05||Math.abs(s.room-TOD.now.room)>.002)TOD.follow(s);},15000);};
 
 /* the city through the glass: the photograph is placed at infinity and looked up by direction, so it shifts as a real view does */
 const VS='#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vP;varying vec3 vC;uniform mat4 inv;void main(){vP=(inv*modelMatrix*vec4(position,1.)).xyz;vC=(inv*vec4(cameraPosition,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);\n#include <logdepthbuf_vertex>\n}';
