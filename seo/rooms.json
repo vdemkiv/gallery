@@ -34,7 +34,7 @@
     "clouds": {
       "series": "/work/clouds",
       "description": "Clouds: one work of 25 handmade 8x10 silver gelatin prints in a single frame, shown at photoMIAMI 2025. See it, and each print large, in a virtual museum.",
-      "text": "Clouds is a single work: twenty-five 8 x 10 inch silver gelatin prints of the sky, made by hand by the artist and framed together behind anti-reflective glass. It was shown at photoMIAMI during Miami Art Week 2025 and is offered only as one complete work. The complete work hangs alone in its own museum gallery on Level 4, and the 25 prints are shown one by one, large, in the three galleries beyond.",
+      "text": "Clouds is a single work: twenty-five 8 x 10 inch silver gelatin prints of the sky, made by hand by the artist and framed together behind anti-reflective glass. It was shown at photoMIAMI during Miami Art Week 2025 and is offered only as one complete work. The complete work hangs alone in its own museum gallery on Level 4, and the 25 prints are shown one by one, large, in two galleries and a round skylit atrium.",
       "image": "img/clouds.jpg",
       "subject": "clouds in a 5 by 5 grid of black and white prints",
       "single": true
@@ -176,7 +176,7 @@
     "lost": {
       "series": "/work/lost",
       "description": "Lost: black and white film photographs of people seeking solace high in the mountains, hung in a virtual museum as silver gelatin prints.",
-      "text": "Lost takes place high in the mountains and follows people who seek solace and a new path in remote places. The prints hang in a white museum gallery on Level 4, each a silver gelatin print made by hand by the artist.",
+      "text": "Lost takes place high in the mountains and follows people who seek solace and a new path in remote places. The prints hang in two white museum galleries on Level 4, each a silver gelatin print made by hand by the artist.",
       "image": "img/lost-01.jpg",
       "subject": "a mountain landscape"
     },

@@ -295,7 +295,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   Object.entries(cfg.rooms).forEach(([id,r])=>{const c=S.cells[id];
     if(r.grid){const fw=(16+2*1.4+1.2)*IN,fh=(12+2*1.4+1.2)*IN,G=4*IN,cz=(c.z0+c.z1)/2,cy=1.6;
       F.series[r.s].grid.forEach((w,i)=>{const q=Math.floor(i/3),k=i%3;S.hang(id,'W',cz-(k-1)*(fw+G),cy+(1-q)*(fh+G),Object.assign({s:r.s},w,{size:{w:16,h:12,mat:1.4,mould:.6}}),{noHead:q>0});});return;}
-    r.slots.forEach(([sd,at,y,L,n])=>{const w=take(r.s,n);if(w)S.hang(id,sd,at,y||1.62,w.size?w:sized(w,L||60),id==='H'?{noHead:true}:{});});});
+    r.slots.forEach(([sd,at,y,L,n])=>{const w=take(r.s,n);if(w)S.hang(id,sd,at,y||1.62,w.size?(L&&!w.asIs?Object.assign({},w,{size:{w:L,h:L*w.size.h/w.size.w,mat:5,mould:1.25}}):w):sized(w,L||60),id==='H'?{noHead:true}:{});});});
   // the corridor: along the gallery wall and on the thin wall of the stairs
   (cfg.corridor||[]).forEach(([sd,x,k])=>{if(sd==='T'&&![upS,up&&dnS].some(q=>q&&x>q[0]+1&&x<q[1]-1))return;const w=take(k);if(!w)return;const z=sized(w,48);
     if(sd==='S')S.hang('CG','S',x,1.62,z);
