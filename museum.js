@@ -412,14 +412,29 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     o.views.appendChild(btn);(ui.nav||[]).forEach(b=>o.views.appendChild(b));
     if(R.motion.asksLess){const b=mk('button',null,''),t=()=>{b.textContent=R.motion.off?'Motion on':'Motion off';};b.type='button';t();b.onclick=()=>{R.motion.off=!R.motion.off;t();};o.views.appendChild(b);}}
   const h1=()=>document.querySelector('.rm-mark h1'),sub=()=>document.querySelector('.rm-mark p');
+  // Only prints in the line of sight are drawn, which keeps the long corridor quick. The view is followed on the plan from the visitor's eye
+  // through every doorway into the next room, narrowed by each opening, so whatever can be seen through a door is there from the start.
+  const near=c=>(x,z,m)=>x>c.x0-m&&x<c.x1+m&&z>c.z0-m&&z<c.z1+m,ids=Object.keys(S.cells),inC={},ways={};ids.forEach(k=>{inC[k]=near(S.cells[k]);ways[k]=[];});
+  ids.forEach(k=>Object.entries(S.cells[k].walls||{}).forEach(([sd,wl])=>(wl.open||[]).forEach(o=>{const f=S.frame(S.cells[k],sd),h=o.w/2+.12,q=s=>[f.o[0]+f.u[0]*(o.at+s*h),f.o[2]+f.u[2]*(o.at+s*h)],mx=f.o[0]+f.u[0]*o.at,mz=f.o[2]+f.u[2]*o.at;
+    const to=ids.find(j=>j!==k&&inC[j](mx-f.n[0]*.8,mz-f.n[2]*.8,.1));if(!to)return;const d={a:q(-1),b:q(1)};ways[k].push(Object.assign({to},d));ways[to].push(Object.assign({to:k},d));})));
+  const cr=(a,b)=>a[0]*b[1]-a[1]*b[0];
+  // the part of the line a-b (seen from the eye) that lies between the directions v[0] and v[1]; null when none of it does
+  const clip=(a,b,v)=>{if(!v)return [a,b];let s=0,e=1;for(const [n,g] of [[v[0],1],[v[1],-1]]){const p=g*cr(n,a),q=g*cr(n,b);if(p<0&&q<0)return null;if(p<0)s=Math.max(s,p/(p-q));else if(q<0)e=Math.min(e,p/(p-q));}
+    if(s>e)return null;const at=k=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k];return [at(s),at(e)];};
+  let plan=null;const lay=()=>(R.works||[]).map(w=>{const c=w.center,n=w.normal,h=w.FW/2+.08,px=c.x+n.x*.3,pz=c.z+n.z*.3;return {w,cell:c.z<.3?'CG':ids.find(k=>k!=='CG'&&inC[k](px,pz,0))||null,a:[c.x+n.z*h,c.z-n.x*h],b:[c.x-n.z*h,c.z+n.x*h],n:[n.x,n.z]};});
+  const seen=new Set();let ex=NaN,ez=NaN;
+  function sight(x,z){if(x===ex&&z===ez||!R.works)return;plan=plan||lay();ex=x;ez=z;seen.clear();const rel=p=>[p[0]-x,p[1]-z];
+    const look=(k,v,from,deep)=>{plan.forEach(p=>{if(p.cell===k&&!seen.has(p.w)&&(!v||clip(rel(p.a),rel(p.b),v)))seen.add(p.w);});if(deep>5)return;
+      ways[k].forEach(d=>{if(d.to===from)return;const a=rel(d.a),b=rel(d.b),l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        if(Math.abs(cr(a,b))/l<.5&&Math.min(Math.hypot(a[0],a[1]),Math.hypot(b[0],b[1]))<l+.5){look(d.to,v,k,deep+1);return;} // standing in the doorway
+        const q=clip(a,b,v);if(!q)return;const s=cr(q[0],q[1]);if(Math.abs(s)<1e-9)return;look(d.to,s>0?q:[q[1],q[0]],k,deep+1);});};
+    const st=z<.05?['CG']:ids.filter(k=>inC[k](x,z,.45));(st.length?st:['CG']).forEach(k=>look(k,null,null,0));
+    plan.forEach(p=>{p.w.g.visible=!p.cell||seen.has(p.w)&&(x-p.a[0])*p.n[0]+(z-p.a[1])*p.n[1]>-.12;});}
   let tk=0;
-  function tick(dt,cam){tk+=dt;if(tk<.2&&here!==null)return;tk=0;const x=cam.position.x,z=cam.position.z;
+  function tick(dt,cam){sight(cam.position.x,cam.position.z);tk+=dt;if(tk<.2&&here!==null)return;tk=0;const x=cam.position.x,z=cam.position.z;
     // standing by a stair, its floor is offered below
     if(ui&&ui.box){const f=R.info().focused>=0;let any=false;['up','down'].forEach(k=>{const b=ui.sm[k];if(!b)return;const q=FOOT[k][0];b.hidden=f||going||z>0||Math.hypot(x-q[0],z-q[2])>3;any=any||!b.hidden;});ui.box.hidden=!any;if(any)ui.hint.classList.add('gone');}
     let id='hall';if(z>.3)for(const k in cfg.rooms){const c=S.cells[k];if(x>c.x0-.3&&x<c.x1+.3&&z>c.z0-.3&&z<c.z1+.3){id=k;break;}}
-    // prints that walls hide for certain are not drawn: this keeps the long corridor quick
-    const back={B:5.2,D:16,E:37.1,H:5.2};(R.works||[]).forEach(w=>{if(!w.cell){const c=w.center;w.cell=c.z<.3?'hall':Object.keys(S.cells).find(k=>k!=='CG'&&c.x>S.cells[k].x0-.1&&c.x<S.cells[k].x1+.1&&c.z>S.cells[k].z0-.1&&c.z<S.cells[k].z1+.1)||'hall';}
-      const k=w.cell;w.g.visible=k===id||(id==='hall'?!back[k]||Math.abs(x-back[k])<4:k!=='hall'&&(!!back[id]||!!back[k]));});
     if(id===here)return;here=id;const r=cfg.rooms[id];
     h1().textContent=r?F.series[r.s].title:'Level '+lv;sub().textContent=r?(F.series[r.s].sub||'Volodymyr Demkiv')+' · Level '+lv:'Volodymyr Demkiv';if(ui&&ui.st)ui.st.hidden=!(r&&r.s===cfg.rooms[stCell].s);
     // the address follows the room you are in, so a shared link opens there
