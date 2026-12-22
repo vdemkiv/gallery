@@ -71,11 +71,58 @@ const oak=()=>K.mat({tile:1.6,rough:.55,draw:(g,w,h)=>{const r=K.rnd,n=18,bh=h/n
       g.globalAlpha=.3;g.fillStyle='#5d4226';g.fillRect(x,i*bh,1.5,bh);g.globalAlpha=1;x+=L;}g.globalAlpha=.22;g.fillStyle='#5d4226';g.fillRect(0,i*bh,w,1.2);g.globalAlpha=1;}K.noise(g,w,h,6);}});
 const paint=()=>{const m=K.mat({tile:3,rough:.95,draw:(g,w,h)=>{g.fillStyle='#efede8';g.fillRect(0,0,w,h);K.blots(g,w,h,30,['#f3f1ed','#e9e6e1'],80,260,.14);K.noise(g,w,h,4);}});m.userData.keep=true;return m;};
 
+/* ---------- the time of day: the museum keeps the visitor's own clock ----------
+   Only the browser's clock is read, never a location. The height of the sun is worked out for a middle latitude and the time of year.
+   By day everything is as it was hung. As the sun goes down the windows turn gold, then night; inside, the daylight fades, the lamps warm
+   and the photographs keep their light. ?time=21:30 in the address shows any hour. */
+const TOD={night:{value:0},dusk:{value:0},lamps:{value:0},day:[],mats:[],asked:(()=>{try{const m=/^(\d{1,2})[:.h]?(\d{2})?$/.exec(new URLSearchParams(location.search).get('time')||'');return m&&+m[1]<24?+m[1]+(+(m[2]||0))/60:null;}catch(e){return null;}})()};
+// an hour asked for in the address stays with you from room to room
+const stay=u=>TOD.asked==null?u:u+(u.includes('?')?'&':'?')+'time='+String(Math.floor(TOD.asked)).padStart(2,'0')+':'+String(Math.round(TOD.asked%1*60)).padStart(2,'0');
+const up01=(x,a,b)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x);};
+TOD.state=function(){const d=new Date(),y=d.getFullYear(),h=TOD.asked!=null?TOD.asked:d.getHours()+d.getMinutes()/60,off=m=>-new Date(y,m,1).getTimezoneOffset(),jan=off(0),jul=off(6),R=Math.PI/180;
+  const lat=(jan===jul?22:jan>jul?-33:33)*R,noon=12.2+(-d.getTimezoneOffset()>Math.min(jan,jul)?1:0),n=(d-new Date(y,0,1))/864e5,dec=-23.44*R*Math.cos(2*Math.PI*(n+10)/365);
+  const alt=Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos((h-noon)*15*R))/R;
+  // evening hours are quieter inside even when the summer sun is still up
+  const late=h<12?1-up01(h,5,6.5):up01(h,18.5,20.5);
+  return {alt,sun:up01(alt,0,11),sky:up01(alt,-7,11),night:1-up01(alt,-10,1),dusk:up01(alt,-9,-1)*(1-up01(alt,4,12)),lamps:1-up01(alt,-5,6),room:Math.min(up01(alt,-8,11),1-.6*late),deep:1-up01(alt,-40,-12)};};
+TOD.start=function(THREE,scene){const C=(r,g,b)=>new THREE.Color(r,g,b),W=C(1,1,1),mix=(a,b,k)=>a.clone().lerp(b,k);
+  const L=TOD.day.map(o=>Object.assign(o,{i0:o.l.intensity,c0:o.l.color.clone()})),M=TOD.mats.map(o=>Object.assign(o,{c0:o.m.color.clone(),o0:o.m.opacity}));
+  scene.traverse(o=>{const m=o.material;if(o.isMesh&&m&&m.isMeshBasicMaterial&&m.blending===THREE.AdditiveBlending&&!o.userData.tod)M.push({m,c0:m.color.clone(),o0:m.opacity,k:o.renderOrder===1?'spill':'pool'});});
+  // a little of each picture light falls on the floor in front of it; it only shows once the daylight has gone
+  const wk=R.works||[],fl=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,color:0xffdcae,map:(()=>{const c=K.canvas(128,128,(g,w,h)=>{const r=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);r.addColorStop(0,'rgba(255,255,255,.8)');r.addColorStop(.45,'rgba(255,255,255,.34)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,w,h);});return new THREE.CanvasTexture(c);})()}),wk.length);
+  {const o=new THREE.Object3D();const put=[];wk.forEach((w,i)=>{const near=put.some(q=>Math.hypot(q.x-w.center.x,q.z-w.center.z)<1.4);if(!near)put.push(w.center);o.position.set(w.center.x+w.normal.x*.85,.007,w.center.z+w.normal.z*.85);o.rotation.set(-Math.PI/2,0,Math.abs(w.normal.x)>.5?Math.PI/2:0);o.scale.set(near?0:w.FW*1.6+1.5,near?0:2.7,1);o.updateMatrix();fl.setMatrixAt(i,o.matrix);});fl.frustumCulled=false;fl.renderOrder=1;fl.raycast=()=>{};fl.userData.tod=true;scene.add(fl);}
+  const glass=new Set();scene.traverse(o=>{if(o.userData.glass&&o.material)glass.add(o.material);});glass.forEach(m=>M.push({m,c0:m.color.clone(),o0:m.opacity,k:'glass'}));
+  const lamp=C(1,.76,.50),blue=C(.45,.6,1),gold=C(1,.62,.34);
+  TOD.apply=function(s){TOD.now=s;TOD.night.value=s.night;TOD.dusk.value=s.dusk;TOD.lamps.value=s.lamps;const r=s.room,q=1-r,low=.30-.09*s.deep;
+    L.forEach(o=>{const l=o.l;if(o.k==='sun'){l.intensity=o.i0*s.sun;l.color.copy(o.c0).lerp(gold,s.dusk*.8);}
+      else if(o.k==='fill'){l.intensity=o.i0*(low+(1-low)*r);l.color.copy(o.c0).multiply(mix(W,lamp,q));}
+      else if(o.k==='window'){l.intensity=o.i0*(.05+.95*s.sky);l.color.copy(o.c0).lerp(gold,s.dusk*.6).lerp(blue,s.night);}
+      else if(o.k==='sky'){l.intensity=o.i0*(.16+.84*Math.min(r,s.sky));l.color.copy(o.c0).multiply(mix(W,lamp,q*.6));}
+      else{l.intensity=o.i0*(.6+.4*r);l.color.copy(o.c0).multiply(mix(W,lamp,q*.4));}});
+    M.forEach(o=>{const m=o.m;if(o.k==='spill'){m.opacity=o.o0*s.sky;m.color.copy(o.c0).lerp(gold,s.dusk*.7);}
+      else if(o.k==='pool'){m.opacity=o.o0*(1+.75*q);m.color.copy(o.c0).multiply(mix(W,C(1,.85,.66),q));}
+      else if(o.k==='words')m.opacity=.27*q;
+      else if(o.k==='glass')m.opacity=o.o0*(1-.72*s.night);
+      else if(o.k==='shade')m.opacity=o.o0*(o.night?s.night:1-s.night);
+      else m.color.copy(o.c0).multiply(mix(W,C(...o.dark),o.k==='out'?1-s.sky:q));
+      if(o.k==='skylight')m.color.copy(o.c0).lerp(C(1,.62,.42),s.dusk*.55).lerp(C(.010,.017,.042),s.night);});
+    fl.material.opacity=.19*q;fl.visible=q>.01;};
+  TOD.apply(TOD.state());
+  // with the page left open, the light moves on with the clock; the bounce light is taken again once you stand still
+  let baked=TOD.now.room+TOD.now.night,was=null;
+  if(TOD.asked==null)setInterval(()=>{const s=TOD.state();if(Math.abs(s.alt-TOD.now.alt)<.05&&Math.abs(s.room-TOD.now.room)<.002)return;TOD.apply(s);const p=R.camera.position,k=p.x+','+p.z;if(Math.abs(s.room+s.night-baked)>.06&&k===was&&R.rebake){baked=s.room+s.night;R.rebake();}was=k;},20000);};
+
 /* the city through the glass: the photograph is placed at infinity and looked up by direction, so it shifts as a real view does */
 const VS='#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vP;varying vec3 vC;uniform mat4 inv;void main(){vP=(inv*modelMatrix*vec4(position,1.)).xyz;vC=(inv*vec4(cameraPosition,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);\n#include <logdepthbuf_vertex>\n}';
-const FS='#include <common>\n#include <logdepthbuf_pars_fragment>\nvarying vec3 vP;varying vec3 vC;uniform sampler2D map;uniform vec2 half_;uniform vec2 c;uniform float b;float sq(float t){return sign(t)*.24*log(1.+abs(t)/.24);}void main(){\n#include <logdepthbuf_fragment>\nvec3 d=vP-vC;float z=max(.0001,-d.z);vec2 t=vec2(d.x,d.y)/z;vec2 uv=c+vec2(sq(.5*t.x/half_.x),sq(.5*t.y/half_.y));uv.x=1.-abs(1.-mod(uv.x,2.));uv.y=clamp(uv.y,.003,.997);gl_FragColor=vec4(texture2D(map,uv).rgb*b,1.);}';
+const FS='#include <common>\n#include <logdepthbuf_pars_fragment>\nvarying vec3 vP;varying vec3 vC;uniform sampler2D map;uniform sampler2D nmap;uniform vec2 half_;uniform vec2 c;uniform float b;uniform float night;uniform float dusk;uniform float lamps;float sq(float t){return sign(t)*.24*log(1.+abs(t)/.24);}void main(){\n#include <logdepthbuf_fragment>\nvec3 d=vP-vC;float z=max(.0001,-d.z);vec2 t=vec2(d.x,d.y)/z;vec2 uv=c+vec2(sq(.5*t.x/half_.x),sq(.5*t.y/half_.y));uv.x=1.-abs(1.-mod(uv.x,2.));uv.y=clamp(uv.y,.003,.997);vec3 col=texture2D(map,uv).rgb*b;'+
+  // after sunset: the same photograph with a new sky, its walls sunk into blue, and the windows and the street lit
+  'if(night+dusk+lamps>.001){vec3 k=texture2D(nmap,uv).rgb;vec3 a=pow(col,vec3(2.2));float l=dot(a,vec3(.3,.5,.2)),h=clamp((uv.y-.45)/.55,0.,1.);'+
+  'vec3 sd=mix(vec3(1.05,.40,.13),vec3(.17,.20,.42),pow(h,.5))*(.5+.8*l);vec3 sn=mix(vec3(.030,.030,.050),vec3(.004,.008,.026),pow(h,.8));vec3 sky=mix(mix(a,sd,dusk*.92),sn,night);'+
+  'vec3 g=mix(a*mix(vec3(1.),vec3(.62,.44,.38),dusk),mix(vec3(l),a,.35)*vec3(.022,.030,.058),night);g+=lamps*k.b*a*vec3(.42,.22,.08);a=mix(g,sky,k.r)+lamps*k.g*vec3(1.,.58,.24)*1.05;col=pow(a,vec3(1./2.2));}'+
+  'gl_FragColor=vec4(col,1.);}';
 function cityView(THREE,src,o,mgr){const t=new THREE.TextureLoader().load(src);t.anisotropy=8;t.generateMipmaps=true;
-  return (inv)=>new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:FS,side:THREE.DoubleSide,uniforms:{map:{value:t},half_:{value:new THREE.Vector2(...(o.half||[.42,.56]))},c:{value:new THREE.Vector2(...(o.c||[.5,.5]))},b:{value:o.b||.95},inv:{value:inv}}});}
+  const n=new THREE.TextureLoader().load(src.replace('.jpg','-night.jpg'));n.anisotropy=8;
+  return (inv)=>new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:FS,side:THREE.DoubleSide,uniforms:{map:{value:t},nmap:{value:n},night:TOD.night,dusk:TOD.dusk,lamps:TOD.lamps,half_:{value:new THREE.Vector2(...(o.half||[.42,.56]))},c:{value:new THREE.Vector2(...(o.c||[.5,.5]))},b:{value:o.b||.95},inv:{value:inv}}});}
 
 function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z)=>new THREE.Vector3(x,y,z);
   const flat=cfg.ceiling==='slots';
@@ -117,8 +164,8 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   function atrium(ctx,c){const cx=(c.x0+c.x1)/2,cz=(c.z0+c.z1)/2,R0=4.3,DH=5.4,h=c.h;
     const sh=new THREE.Shape();sh.moveTo(-7,-7);sh.lineTo(7,-7);sh.lineTo(7,7);sh.lineTo(-7,7);sh.closePath();const ho=new THREE.Path();ho.absarc(0,0,R0,0,Math.PI*2,true);sh.holes.push(ho);
     const cl=mesh(new THREE.ShapeGeometry(sh,64),new THREE.MeshStandardMaterial({color:0xf1efeb,roughness:1,side:THREE.DoubleSide}));cl.rotation.x=Math.PI/2;cl.position.set(cx,h,cz);
-    const N=9,bh=DH/N;for(let i=0;i<N;i++){const m=new THREE.MeshBasicMaterial({color:new THREE.Color(i%2?0xd9d5cd:0x35332f).convertSRGBToLinear().multiplyScalar(.62+.38*i/(N-1)),side:THREE.DoubleSide});const q=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,bh,72,1,true),m);q.position.set(cx,h+bh*(i+.5),cz);q.castShadow=true;scene.add(q);}
-    const sky=new THREE.Mesh(new THREE.CircleGeometry(R0,72),new THREE.MeshBasicMaterial({color:0xe9eef2,side:THREE.DoubleSide}));sky.rotation.x=Math.PI/2;sky.position.set(cx,h+DH,cz);sky.castShadow=true;scene.add(sky);
+    const N=9,bh=DH/N;for(let i=0;i<N;i++){const m=new THREE.MeshBasicMaterial({color:new THREE.Color(i%2?0xd9d5cd:0x35332f).convertSRGBToLinear().multiplyScalar(.62+.38*i/(N-1)),side:THREE.DoubleSide});const q=new THREE.Mesh(new THREE.CylinderGeometry(R0,R0,bh,72,1,true),m);q.position.set(cx,h+bh*(i+.5),cz);q.castShadow=true;scene.add(q);TOD.mats.push({m,dark:[.26,.21,.16]});}
+    const sky=new THREE.Mesh(new THREE.CircleGeometry(R0,72),new THREE.MeshBasicMaterial({color:0xe9eef2,side:THREE.DoubleSide}));sky.rotation.x=Math.PI/2;sky.position.set(cx,h+DH,cz);sky.castShadow=true;scene.add(sky);TOD.mats.push({m:sky.material,k:'skylight',dark:[1,1,1]});
     for(let k=0;k<8;k++){const b=box(R0*2,.09,.07,alu,cx,h+DH-.08,cz,{nocast:1});b.rotation.y=k*Math.PI/8;}
     [1.5,3].forEach(r=>{const t=mesh(new THREE.TorusGeometry(r,.04,6,64),alu,{nocast:1});t.rotation.x=Math.PI/2;t.position.set(cx,h+DH-.08,cz);});
     const rim=mesh(new THREE.TorusGeometry(R0,.05,8,96),dark,{nocast:1});rim.rotation.x=Math.PI/2;rim.position.set(cx,h,cz);
@@ -126,7 +173,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     [[cx,c.z1+.45,15.4,.3],[c.x0-.45,cz,.3,14.6],[c.x1+.45,cz,.3,14.6]].forEach(([x,z,w,d])=>box(w,h+.6,d,dark,x,h/2,z));box(14.6,.3,.3,dark,cx,h+.18,c.z0-.1);
     box(R0*2,.14,1.5,steel,cx,h+2.5,cz,{nocast:1});[-.72,.72].forEach(z=>{box(R0*2,.04,.04,steel,cx,h+3.55,cz+z,{nocast:1});for(let k=-3;k<=3;k++)box(.03,1,.03,steel,cx+k*1.15,h+3.05,cz+z,{nocast:1});});
     trim(ctx,c);
-    const l=new THREE.PointLight(0xf6f7f6,1.6,17,2);l.position.set(cx,h+1.2,cz);scene.add(l);}
+    const l=new THREE.PointLight(0xf6f7f6,1.6,17,2);l.position.set(cx,h+1.2,cz);scene.add(l);TOD.day.push({l,k:'sky'});}
   // the top floor: the ceiling left open to its steel, all painted one dark warm grey
   function openCeiling(c){const g=new THREE.MeshStandardMaterial({color:0x6a6762,roughness:.95}),d=new THREE.MeshStandardMaterial({color:0x57544f,roughness:.9});const W=c.x1-c.x0,Dz=c.z1-c.z0,cx=(c.x0+c.x1)/2,cz=(c.z0+c.z1)/2;
     const p=K.uvPlane(W,Dz,g,0,0);p.rotation.x=Math.PI/2;p.position.set(cx,HV-.02,cz);p.castShadow=true;scene.add(p);
@@ -146,7 +193,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     for(let m=0;m<n;m++)for(let i=0;i+1<prof.length;i++){const a=prof[i],b=prof[i+1],x0=c.x0+m*p+a[0],x1=c.x0+m*p+b[0],y0=H+a[1],y1=H+b[1],ca=col(a[2]),cb=col(b[2]);
       const q=[[x0,y0,c.z0,ca],[x1,y1,c.z0,cb],[x1,y1,c.z1,cb],[x0,y0,c.z1,ca]];[0,1,2,0,2,3].forEach(k=>{P.push(q[k][0],q[k][1],q[k][2]);Cc.push(...q[k][3]);});}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3));
-    const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));m.castShadow=true;scene.add(m);
+    const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));m.castShadow=true;scene.add(m);TOD.mats.push({m:m.material,dark:[.34,.27,.20]});
     for(let k=0;k<n;k++)box(.035,.012,(c.z1-c.z0)*.82,dark,c.x0+k*p+S/2,H-.004,(c.z0+c.z1)/2,{nocast:1});}
   // flat ceiling with broken black track slots, as in the photography galleries
   function slotCeiling(c){const m=K.uvPlane(c.x1-c.x0,c.z1-c.z0,new THREE.MeshStandardMaterial({color:0xf1efeb,roughness:1}),0,0);m.rotation.x=Math.PI/2;m.position.set((c.x0+c.x1)/2,H,(c.z0+c.z1)/2);m.receiveShadow=true;m.castShadow=true;scene.add(m);
@@ -214,10 +261,10 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     thin(a,b,0,FT);portal(up.foot-up.dir*.045);
     slab(Math.min(top,far),Math.max(top,far),-6.4,WZ,RISE);
     quads([[[far,RISE-.2,WZ],[far,RISE-.2,-6.8],[far,FT,-6.8],[far,FT,WZ]],[[up.foot,CH,WZ],[up.foot,CH,-6.8],[up.foot,FT,-6.8],[up.foot,FT,WZ]]],wm);
-    const lid=new THREE.Mesh(new THREE.PlaneGeometry(b-a,4),new THREE.MeshBasicMaterial({color:0x8f8c86,side:THREE.DoubleSide}));lid.rotation.x=Math.PI/2;lid.position.set((a+b)/2,FT-.01,WZ-2);lid.castShadow=true;scene.add(lid);
+    const lid=new THREE.Mesh(new THREE.PlaneGeometry(b-a,4),new THREE.MeshBasicMaterial({color:0x8f8c86,side:THREE.DoubleSide}));lid.rotation.x=Math.PI/2;lid.position.set((a+b)/2,FT-.01,WZ-2);lid.castShadow=true;scene.add(lid);TOD.mats.push({m:lid.material,dark:[.45,.38,.3]});
     // the oak-clad underside of the next flight, crossing overhead
     const ox=up.foot+up.dir*6.4;box(1.7,1.0,3.2,oakM,ox,FT-.35,WZ-1.65);
-    const l=new THREE.PointLight(0xfff4e6,1.3,9,2);l.position.set(up.foot+up.dir*5.5,5.9,WZ-1);scene.add(l);}
+    const l=new THREE.PointLight(0xfff4e6,1.3,9,2);l.position.set(up.foot+up.dir*5.5,5.9,WZ-1);scene.add(l);TOD.day.push({l,k:'lamp'});}
   if(down){flight(down,-RISE,'down');const [a,b]=dnS,ft=down.foot,o=-down.dir,end=ft+o*3.4,lo=Math.min(end,ft),hi=Math.max(end,ft);
     if(up){thin(a,b,-RISE,CH);portal(down.foot+down.dir*(FLEN+.045));}
     else{ // the top floor has only this flight, so its stairwell is open to the corridor behind glass
@@ -232,7 +279,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     quads([[[end,-RISE,0],[end,-RISE,-6.8],[end,-.3,-6.8],[end,-.3,0]],[[lo,-RISE,-.02],[hi,-RISE,-.02],[hi,-.3,-.02],[lo,-.3,-.02]],[[ft,-RISE,0],[ft,-RISE,WZ],[ft,-.3,WZ],[ft,-.3,0]]],wm);
     cq(lo,hi,-6.8,0,-.3);
     box(.12,.3,3.4,wall,ft,-.15,WZ-1.7);
-    const l=new THREE.PointLight(0xfff4e6,1.3,9,2);l.position.set(ft+o*.6,-1.3,WZ-.6);scene.add(l);}
+    const l=new THREE.PointLight(0xfff4e6,1.3,9,2);l.position.set(ft+o*.6,-1.3,WZ-.6);scene.add(l);TOD.day.push({l,k:'lamp'});}
 
   // ---------- oak window bays ----------
   bays.forEach(b=>{const s=(zf(b.x+.3)-zf(b.x-.3))/.6,G=new THREE.Group();G.position.set(b.x,0,zf(b.x));G.rotation.y=-Math.atan(s);G.updateMatrixWorld(true);
@@ -250,7 +297,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     const gl=new THREE.Mesh(new THREE.PlaneGeometry(2.2,2.45),new THREE.MeshBasicMaterial({transparent:true,opacity:.05}));gl.userData.glass=true;gl.position.set(0,1.73,-1.02+lz(1.7));G.add(gl);
     scene.add(G);
     // daylight on the oak and on the floor in front
-    const sp=new THREE.PointLight(0xeaf1f8,1.5,5.5,2);sp.position.set(b.x,1.9,zf(b.x)-.25);scene.add(sp);
+    const sp=new THREE.PointLight(0xeaf1f8,1.5,5.5,2);sp.position.set(b.x,1.9,zf(b.x)-.25);scene.add(sp);TOD.day.push({l:sp,k:'window'});
     K._windows.push({f:{o:[0,0,zf(b.x)+.25],u:[1,0,0],n:[0,0,1]},o:{at:b.x,w:2.5,y0:.1,y1:3.1},c:null});});
 
   // ---------- level 3: the sculpture terrace and the living wall behind a wall of glass ----------
@@ -261,27 +308,30 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
         const hd=box(l+.02,CH-gt+.02,.14,wall,xm,(CH+gt)/2,(zc(x)+zc(x1))/2-.02);hd.rotation.y=r;}}
     const xm=(g0+g1)/2,zw=-11.6;
     // the white rippled panels of the façade carry on past the end of the glass
-    {const m=new THREE.Mesh(new THREE.PlaneGeometry(14,9),new THREE.MeshBasicMaterial({color:0x9a9893,side:THREE.DoubleSide}));m.position.set(-7,4.5,-4.05);m.rotation.y=Math.PI;scene.add(m);const m2=m.clone();m2.position.set(L+7,4.5,-4.05);scene.add(m2);}
+    {const m=new THREE.Mesh(new THREE.PlaneGeometry(14,9),new THREE.MeshBasicMaterial({color:0x9a9893,side:THREE.DoubleSide}));m.position.set(-7,4.5,-4.05);m.rotation.y=Math.PI;scene.add(m);const m2=m.clone();m2.position.set(L+7,4.5,-4.05);scene.add(m2);TOD.mats.push({m:m.material,k:'out',dark:[.10,.10,.12]});}
     const pave=new THREE.MeshBasicMaterial({map:K.ctex(K.canvas(1024,512,(g,w,h)=>{g.fillStyle='#8b8a86';g.fillRect(0,0,w,h);K.blots(g,w,h,60,['#96958f','#7f7e7a'],30,120,.2);g.strokeStyle='rgba(50,50,48,.55)';g.lineWidth=2;for(let x=0;x<w;x+=w/4){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();}for(let y=0;y<h;y+=h/2){g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();}K.noise(g,w,h,16);})),color:new THREE.Color(.5,.5,.49)});pave.map.repeat.set(9,3);
     const pg=new THREE.Mesh(new THREE.PlaneGeometry(44,8),pave);pg.rotation.x=-Math.PI/2;pg.position.set(xm,.004,zw+3.4);
     // only outside the glass: clip the terrace to the façade line
     {const P=[],U=[];for(let i=0;i<80;i++){const x0=xm-44+i*1.1,x1=x0+1.1;const a=[x0,.004,zf(x0)-.05],b=[x1,.004,zf(x1)-.05],c=[x1,.004,zw],d=[x0,.004,zw];[a,b,c,a,c,d].forEach(p=>{P.push(...p);U.push(p[0]/4.8,p[2]/2.4);});}
-      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));pave.side=THREE.DoubleSide;scene.add(new THREE.Mesh(g,pave));}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));pave.side=THREE.DoubleSide;scene.add(new THREE.Mesh(g,pave));TOD.mats.push({m:pave,k:'out',dark:[.16,.13,.10]});}
     const lt=new THREE.TextureLoader().load('img/pano/sf-living-wall-long.jpg');lt.encoding=THREE.sRGBEncoding;lt.anisotropy=8;lt.wrapS=lt.wrapT=THREE.MirroredRepeatWrapping;lt.repeat.set(2.2,1);lt.offset.set(.2,0);
-    const lw=new THREE.Mesh(new THREE.PlaneGeometry(92,8.2),new THREE.MeshBasicMaterial({map:lt,toneMapped:false,color:new THREE.Color(.78,.86,.8)}));lw.position.set(xm,.55+4.1,zw);scene.add(lw);
-    const kb=new THREE.Mesh(new THREE.BoxGeometry(92,.55,.4),new THREE.MeshBasicMaterial({color:new THREE.Color(0x6d6c69).convertSRGBToLinear()}));kb.position.set(xm,.27,zw+.15);scene.add(kb);
+    const lw=new THREE.Mesh(new THREE.PlaneGeometry(92,8.2),new THREE.MeshBasicMaterial({map:lt,toneMapped:false,color:new THREE.Color(.78,.86,.8)}));lw.position.set(xm,.55+4.1,zw);scene.add(lw);TOD.mats.push({m:lw.material,k:'out',dark:[.42,.36,.24]});
+    const kb=new THREE.Mesh(new THREE.BoxGeometry(92,.55,.4),new THREE.MeshBasicMaterial({color:new THREE.Color(0x6d6c69).convertSRGBToLinear()}));kb.position.set(xm,.27,zw+.15);scene.add(kb);TOD.mats.push({m:kb.material,k:'out',dark:[.18,.15,.11]});
     // daylight falling down the wall from the open sky above
-    const sh=new THREE.Mesh(new THREE.PlaneGeometry(92,8.2),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,map:K.ctex(K.canvas(8,256,(g,w,h)=>{const r=g.createLinearGradient(0,0,0,h);r.addColorStop(0,'rgba(8,14,8,0)');r.addColorStop(1,'rgba(8,14,8,.5)');g.fillStyle=r;g.fillRect(0,0,w,h);}))}));sh.position.set(xm,4.65,zw+.03);scene.add(sh);
-    [g0+3.2,g1-3.2].forEach(x=>{const b=box(2.6,.09,.5,new THREE.MeshBasicMaterial({color:new THREE.Color(0x5a5a58).convertSRGBToLinear()}),x,.45,zw+1.9);[-1,1].forEach(k=>box(.08,.42,.46,new THREE.MeshBasicMaterial({color:new THREE.Color(0x4a4a48).convertSRGBToLinear()}),x+k*1.15,.21,zw+1.9));});
-    {const x=(g0+g1)/2;const sp=new THREE.PointLight(0xeef5ea,.8,11,2);sp.position.set(x,2.6,zf(x)-.3);scene.add(sp);}
+    const sh=new THREE.Mesh(new THREE.PlaneGeometry(92,8.2),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,map:K.ctex(K.canvas(8,256,(g,w,h)=>{const r=g.createLinearGradient(0,0,0,h);r.addColorStop(0,'rgba(8,14,8,0)');r.addColorStop(1,'rgba(8,14,8,.5)');g.fillStyle=r;g.fillRect(0,0,w,h);}))}));sh.position.set(xm,4.65,zw+.03);scene.add(sh);TOD.mats.push({m:sh.material,k:'shade'});
+    // after dark it is lit from lamps along its foot instead, fading into the night above
+    {const m=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,map:K.ctex(K.canvas(8,256,(g,w,h)=>{const r=g.createLinearGradient(0,0,0,h);r.addColorStop(0,'rgba(5,7,10,1)');r.addColorStop(.45,'rgba(5,7,8,.86)');r.addColorStop(.8,'rgba(5,7,6,.35)');r.addColorStop(1,'rgba(5,7,6,0)');g.fillStyle=r;g.fillRect(0,0,w,h);}))}),q=new THREE.Mesh(sh.geometry,m);q.position.set(xm,4.65,zw+.04);scene.add(q);TOD.mats.push({m,k:'shade',night:true});}
+    {const bt=new THREE.MeshBasicMaterial({color:new THREE.Color(0x5a5a58).convertSRGBToLinear()}),bl=new THREE.MeshBasicMaterial({color:new THREE.Color(0x4a4a48).convertSRGBToLinear()});[bt,bl].forEach(m=>TOD.mats.push({m,k:'out',dark:[.17,.14,.10]}));
+    [g0+3.2,g1-3.2].forEach(x=>{box(2.6,.09,.5,bt,x,.45,zw+1.9);[-1,1].forEach(k=>box(.08,.42,.46,bl,x+k*1.15,.21,zw+1.9));});}
+    {const x=(g0+g1)/2;const sp=new THREE.PointLight(0xeef5ea,.8,11,2);sp.position.set(x,2.6,zf(x)-.3);scene.add(sp);TOD.day.push({l:sp,k:'window'});}
     K._windows.push({f:{o:[0,0,zf(xm)+.2],u:[1,0,0],n:[0,0,1]},o:{at:xm,w:(g1-g0),y0:0,y1:4},c:null});}
 
   // ---------- light: the same recipe as the other rooms (soft fill, a low sun through the windows; the spots come from rooms.js) ----------
-  scene.add(new THREE.HemisphereLight(0xfffdf8,0xb9a48c,1.12));
+  {const l=new THREE.HemisphereLight(0xfffdf8,0xb9a48c,1.12);scene.add(l);TOD.day.push({l,k:'fill'});}
   const roof=new THREE.Mesh(new THREE.BoxGeometry(70,.2,34),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}));roof.position.set(18,FT+2.2,6);roof.castShadow=true;scene.add(roof);
   // light stops: nothing shines in past the ends of the building
   [[L+.62,-3],[-.9,2]].forEach(([x],i)=>{const q=new THREE.Mesh(new THREE.BoxGeometry(.3,12,i?20:26),roof.material);q.position.set(x,6,i?10:6.6);q.castShadow=true;scene.add(q);});
-  if(cfg.sun!==false)K.sun(ctx,Object.assign({from:[34,17,-38],to:[19,0,0],intensity:.95,size:34,map:4096,radius:5,far:140,color:0xfdf3e4},cfg.sun||{}));
+  if(cfg.sun!==false)TOD.day.push({k:'sun',l:K.sun(ctx,Object.assign({from:[34,17,-38],to:[19,0,0],intensity:.95,size:34,map:4096,radius:5,far:140,color:0xfdf3e4},cfg.sun||{}))});
 
   ['up','down'].forEach(k=>stairMeshes[k].forEach(q=>{q.userData.act=()=>takeStair(k);}));
 
@@ -300,7 +350,10 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   (cfg.corridor||[]).forEach(([sd,x,k])=>{if(sd==='T'&&![upS,up&&dnS].some(q=>q&&x>q[0]+1&&x<q[1]-1))return;const w=take(k);if(!w)return;const z=sized(w,48);
     if(sd==='S')S.hang('CG','S',x,1.62,z);
     else ctx.addWork(Object.assign({title:z.t,file:z.f,meta:z.m,a:z.a,series:z.s,pos:V(x,1.62,WZ+wallT/2+.002),normal:V(0,0,1)},z.size));});
-  let STM=null,stCell=null;Object.entries(cfg.rooms).forEach(([id,r])=>{const w=F.series[r.s].statement;if(w&&r.grid&&!STM){stCell=id;STM=wallText(ctx,S,id,'W',7.0,1.5,w,{w:1.5});}});
+  let STM=null,stCell=null;Object.entries(cfg.rooms).forEach(([id,r])=>{const w=F.series[r.s].statement;if(w&&r.grid&&!STM){stCell=id;STM=wallText(ctx,S,id,'W',7.0,1.5,w,{w:1.5});
+    // its own lamp in the evening, so the words stay easy to read
+    const lm=new THREE.MeshBasicMaterial({color:0xffe2ba,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,map:new THREE.CanvasTexture(K.canvas(128,128,(g,w,h)=>{const r=g.createRadialGradient(64,60,0,64,60,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.6,'rgba(255,255,255,.62)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,w,h);}))}),lp=new THREE.Mesh(new THREE.PlaneGeometry(2.5,2.3),lm);
+    lp.position.set(S.cells[id].x0+.004,1.55,7.0);lp.rotation.y=Math.PI/2;lp.raycast=()=>{};lp.userData.tod=true;scene.add(lp);TOD.mats.push({m:lm,k:'words'});}});
   // the name of each room over its door, small black letters on the wall
   const sign=(txt,x,y,z,ry)=>{const c=K.canvas(1024,96,(g,w,h)=>{g.clearRect(0,0,w,h);g.fillStyle='#1b1a19';g.font='400 58px Jost,"Helvetica Neue",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,w/2,h/2);});
     const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;const p=new THREE.Mesh(new THREE.PlaneGeometry(2.6,2.6*96/1024),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false}));
@@ -338,7 +391,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   // ---------- finding your way: the list of rooms, the stair, the name of the room you are in ----------
   let ui=null,here=null,going=false;
   const levels=Object.keys(F.levels).map(Number),lv=cfg.level;
-  function leave(url,down){const v=document.querySelector('.rm-loading');v.querySelector('p').textContent=down?'Walking down':'Walking up';v.classList.remove('done');v.style.transition='opacity .45s';setTimeout(()=>{location.href=url;},480);}
+  function leave(url,down){const v=document.querySelector('.rm-loading');v.querySelector('p').textContent=down?'Walking down':'Walking up';v.classList.remove('done');v.style.transition='opacity .45s';setTimeout(()=>{location.href=stay(url);},480);}
   const pageOf=(l)=>Object.values(F.levels[l].rooms)[0].s+'.html';
   function fade(fn){const v=document.querySelector('.rm-loading');v.style.transition='opacity .35s';v.querySelector('p').textContent='';v.classList.remove('done');setTimeout(()=>{fn();setTimeout(()=>v.classList.add('done'),120);},380);}
   // walk to the stair, climb it (or go down), and carry on into the next floor
@@ -372,8 +425,8 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
 @media (max-width:640px){.mu-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}.mu-cols a{padding:9px 0}.mu-sheet{border-radius:0;border-left:0}}`;document.head.appendChild(css);
     const mk=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;};
     const dir=mk('div','mu-dir');dir.hidden=true;dir.setAttribute('role','dialog');dir.setAttribute('aria-label','Rooms in the museum');
-    const cols=levels.map(l=>{const seen=new Set();const li=[`<li><a href="${pageOf(l)}?at=hall" data-l="${l}" data-r="hall">${l===3?'Corridor, living wall':'Corridor, city windows'}</a></li>`];
-      Object.entries(F.levels[l].rooms).forEach(([id,r])=>{if(seen.has(r.s))return;seen.add(r.s);li.push(`<li><a href="${r.s}.html" data-l="${l}" data-r="${id}">${F.series[r.s].title}</a></li>`);});return `<section><h3>Level ${l}</h3><ul>${li.join('')}</ul></section>`;}).join('');
+    const cols=levels.map(l=>{const seen=new Set();const li=[`<li><a href="${stay(pageOf(l)+'?at=hall')}" data-l="${l}" data-r="hall">${l===3?'Corridor, living wall':'Corridor, city windows'}</a></li>`];
+      Object.entries(F.levels[l].rooms).forEach(([id,r])=>{if(seen.has(r.s))return;seen.add(r.s);li.push(`<li><a href="${stay(r.s+'.html')}" data-l="${l}" data-r="${id}">${F.series[r.s].title}</a></li>`);});return `<section><h3>Level ${l}</h3><ul>${li.join('')}</ul></section>`;}).join('');
     dir.innerHTML=`<div class="mu-sheet"><div class="mu-head"><h2>Rooms</h2><button type="button">Close</button></div><div class="mu-cols">${cols}</div></div>`;o.root.appendChild(dir);
     const btn=mk('button',null,'Rooms');btn.type='button';btn.setAttribute('aria-expanded','false');
     const open=v=>{dir.hidden=!v;btn.setAttribute('aria-expanded',v);if(v){dir.querySelectorAll('a').forEach(a=>{const on=+a.dataset.l===lv&&(a.dataset.r===here||(cfg.rooms[here]&&cfg.rooms[a.dataset.r]&&cfg.rooms[here].s===cfg.rooms[a.dataset.r].s));on?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current');});dir.querySelector('button').focus();}else btn.focus();};
@@ -398,11 +451,11 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     if(id===here)return;here=id;const r=cfg.rooms[id];
     h1().textContent=r?F.series[r.s].title:'Level '+lv;sub().textContent=r?(F.series[r.s].sub||'Volodymyr Demkiv')+' · Level '+lv:'Volodymyr Demkiv';if(ui&&ui.st)ui.st.hidden=!(r&&r.s===cfg.rooms[stCell].s);
     // the address follows the room you are in, so a shared link opens there
-    try{const u=r?r.s+'.html'+(Object.keys(cfg.rooms).find(k=>cfg.rooms[k].s===r.s)===id?'':'?at='+id):pageOf(lv)+'?at=hall';if(/^https?:/.test(location.protocol))history.replaceState(null,'',u+location.hash);}catch(e){}}
+    try{const u=r?r.s+'.html'+(Object.keys(cfg.rooms).find(k=>cfg.rooms[k].s===r.s)===id?'':'?at='+id):pageOf(lv)+'?at=hall';if(/^https?:/.test(location.protocol))history.replaceState(null,'',stay(u)+location.hash);}catch(e){}}
   return {areas,eye:1.6,envAt:V(16,1.6,-2),startSeries:inHall?null:from,start:{pos:V3(st[0]),look:V3(st[1])},views:[],ready,tick};
 }
 R.space=function(o){const L=window.FLOORS.levels[o.level],cfg=Object.assign({},L,{level:o.level,start:o.start});
   R.run({city:'sfmoma',title:o.title,subtitle:'Volodymyr Demkiv · Level '+o.level,meta:o.meta,back:'./',backLabel:'Entrance',lazy:true,stillShadows:true,shadows:true,far:400,logDepth:true,
-    label:o.label||`A museum gallery showing ${o.title}`,bg:'#1d1c1b',exposure:.9,poolStrength:.22,frameStyle:'black',build:ctx=>floorplan(ctx,cfg)});};
+    label:o.label||`A museum gallery showing ${o.title}`,bg:'#1d1c1b',exposure:.9,poolStrength:.22,frameStyle:'black',build:ctx=>floorplan(ctx,cfg)});if(R.scene)TOD.start(window.THREE,R.scene);R.time=TOD;};
 R.sized=sized;
 })();
