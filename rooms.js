@@ -225,9 +225,9 @@ function run(cfg){
       if(!w.img.material.map){const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.02)){w.a=a;w.fit(a);}put(w,t,0);}if(cb)cb();},undefined,()=>{lows--;w.lowing=false;w.lowFail=(w.lowFail||0)+1;w.lowRetry=performance.now()+2500*w.lowFail;if(cb)cb();});}
   function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.low&&lowUrl(w)===u){put(w,w.low,tier);if(cb)cb();return;}if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
     busy++;w.want=tier;lazyLoader.load(u,t=>{busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
-      const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
-  let lazyT=0;
-  function lazyTick(now){if(now-lazyT<250)return;lazyT=now;const p=camera.position;
+      const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}if(moving()&&started&&w.img.material.map)late.push([w,t,tier]);else put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
+  let lazyT=0;const late=[];let moving=()=>false;
+  function lazyTick(now){if(moving())return;if(late.length){const [w,t,k]=late.shift();put(w,t,k);return;}if(now-lazyT<250)return;lazyT=now;const p=camera.position;
     if(focused>=0){const w=works[focused];if(w.tier<2&&!w.want&&!(w.retry>now)&&cur.pos.distanceTo(tgt.pos)<1.2)fetchPrint(w,2);}
     const L=works.map((w,i)=>({w,i,d:w.center.distanceTo(p)}));
     L.forEach(({w,i,d})=>{if(w.want)return;
@@ -354,23 +354,82 @@ function run(cfg){
   function tryMove(p,dx,dz){if(areaAt(p.x,p.z)<0)clamp(p);
     if(areaAt(p.x+dx,p.z+dz)>=0){p.x+=dx;p.z+=dz;}else if(areaAt(p.x+dx,p.z)>=0)p.x+=dx;else if(areaAt(p.x,p.z+dz)>=0)p.z+=dz;}
   const ovl=(a,b)=>{const x0=Math.max(a.x0,b.x0),x1=Math.min(a.x1,b.x1),z0=Math.max(a.z0,b.z0),z1=Math.min(a.z1,b.z1);return x0<=x1&&z0<=z1?[(x0+x1)/2,(z0+z1)/2]:null;};
-  let route=[];
-  function routeTo(dest){route=[];const from=cur.pos;let s=areaAt(from.x,from.z);if(s<0){const q=clamp(from.clone());s=areaAt(q.x,q.z);}
-    const d=clamp(dest.clone()),e=areaAt(d.x,d.z);
-    if(s<0||e<0||s===e){tgt.pos.copy(d);return;}
+  // the floor points a walk to dest passes through (doorways and so on)
+  function waypoints(dest){let from=cur.pos.clone(),s=areaAt(from.x,from.z);from.y=EYE;if(s<0){const q=clamp(from.clone());s=areaAt(q.x,q.z);}
+    const d=clamp(dest.clone()),e=areaAt(d.x,d.z),both=AREAS.some(a=>inA(a,from.x,from.z)&&inA(a,d.x,d.z));
+    if(s<0||e<0||s===e||both)return {pts:[from,d],rooms:1};
     const prev=new Array(AREAS.length).fill(-2);prev[s]=-1;const qu=[s];
     while(qu.length){const i=qu.shift();if(i===e)break;AREAS.forEach((b,j)=>{if(prev[j]===-2&&ovl(AREAS[i],b)){prev[j]=i;qu.push(j);}});}
-    if(prev[e]===-2){tgt.pos.copy(d);return;}
-    const chain=[];for(let i=e;i!==-1;i=prev[i])chain.unshift(i);
-    for(let k=0;k+1<chain.length;k++){const c=ovl(AREAS[chain[k]],AREAS[chain[k+1]]);route.push(new THREE.Vector3(c[0],EYE,c[1]));}
-    route.push(d);tgt.pos.copy(route.shift());}
+    if(prev[e]===-2)return {pts:[from,d],rooms:1};
+    const chain=[];for(let i=e;i!==-1;i=prev[i])chain.unshift(i);const p=[from],gate=[];
+    for(let k=0;k+1<chain.length;k++){const a=AREAS[chain[k]],b=AREAS[chain[k+1]],c=ovl(a,b),g=(u,v)=>{const lo=Math.max(a[u],b[u]),hi=Math.min(a[v],b[v]),m=Math.min(.25,(hi-lo)/2);return [lo+m,hi-m];};
+      gate.push([g('x0','x1'),g('z0','z1')]);p.push(new THREE.Vector3(c[0],EYE,c[1]));}
+    p.push(d);
+    // pull the line taut: each point moves to the spot of its opening that lies nearest to the straight way
+    for(let it=0;it<12;it++)for(let k=1;k<p.length-1;k++){const [gx,gz]=gate[k-1],a=p[k-1],b=p[k+1];let bd=1e9,sx=0,sz=0,n=0;
+      for(let i=0;i<=40;i++){const x=a.x+(b.x-a.x)*i/40,z=a.z+(b.z-a.z)*i/40,qx=Math.max(gx[0],Math.min(gx[1],x)),qz=Math.max(gz[0],Math.min(gz[1],z)),e=Math.hypot(qx-x,qz-z);
+        if(e<bd-1e-6){bd=e;sx=qx;sz=qz;n=1;}else if(e<bd+1e-6){sx+=qx;sz+=qz;n++;}}
+      p[k].set(sx/n,EYE,sz/n);}
+    // straight ahead wherever the floor is open: drop every point that is not needed to get round a wall
+    const open=(a,b)=>{const n=Math.ceil(a.distanceTo(b)/.08);for(let i=1;i<n;i++)if(areaAt(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n)<0)return false;return true;};
+    const o=[p[0]];for(let k=0;k<p.length-1;){let j=p.length-1;while(j>k+1&&!open(p[k],p[j]))j--;o.push(p[j]);k=j;}
+    return {pts:o,rooms:o.length>2?chain.length:1};}
   function setYaw(y){let d=y-tgt.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));tgt.yaw+=d;}
-  function goPose(pos,look,slow){routeTo(pos.clone());const fin=route.length?route[route.length-1]:tgt.pos;const a=yawPitchTo(new THREE.Vector3(fin.x,EYE,fin.z),look);setYaw(a.yaw);tgt.pitch=a.pitch;posRate=slow?1.6:2.2;lookRate=slow?2.0:2.6;}
+  // ---- a guided move: the whole path, the turn of the head and the timing are worked out before it starts ----
+  const ss=u=>{u=Math.max(0,Math.min(1,u));return u*u*u*(u*(6*u-15)+10);};                       // starts and ends at rest
+  const cruise=(u,a)=>{const r=x=>a*(x*x*x-x*x*x*x/2);return (u<a?r(u/a):u>1-a?1-a-r((1-u)/a):u-a/2)/(1-a);};  // the same, with a steady stretch between
+  const near=(y,r)=>r+Math.atan2(Math.sin(y-r),Math.cos(y-r));
+  const vel={pos:new THREE.Vector3(),yaw:0,pitch:0};
+  let shot=null,trip=null;
+  function stopShot(){if(!shot)return;const f=shot.then;shot=null;tgt.pos.copy(cur.pos).addScaledVector(vel.pos,.3);clamp(tgt.pos);tgt.yaw=cur.yaw+vel.yaw*.2;tgt.pitch=cur.pitch;posRate=lookRate=3.2;if(f)f();}
+  // the path is drawn as one soft curve, and the camera slows down where it bends
+  function smoothPath(p){const raw=[],st=.03;let c=[];
+    for(let k=1;k<p.length;k++){const n=Math.max(1,Math.ceil(p[k].distanceTo(p[k-1])/st));for(let i=k>1?1:0;i<=n;i++)raw.push(p[k-1].clone().lerp(p[k],i/n));}
+    const N=raw.length,soft=(get,set,sg)=>{for(let k=0;k<N;k++){const R=Math.min(k,N-1-k,Math.ceil(sg*4));let b=0;const a=[0,0];for(let q=-R;q<=R;q++){const g=Math.exp(-q*q/(2*sg*sg)),v=get(k+q);a[0]+=v[0]*g;a[1]+=v[1]*g;b+=g;}set(k,a[0]/b,a[1]/b);}};
+    if(p.length>2)soft(k=>[raw[k].x,raw[k].z],(k,x,z)=>c.push(new THREE.Vector3(x,EYE,z)),.5/st);else c=raw;
+    const bend=c.map((q,k)=>{if(p.length<3||k<1||k>N-2)return 0;const a=Math.atan2(q.x-c[k-1].x,q.z-c[k-1].z),b=Math.atan2(c[k+1].x-q.x,c[k+1].z-q.z);return Math.abs(Math.atan2(Math.sin(b-a),Math.cos(b-a)))/st;});
+    const slow=[];soft(k=>[bend[k],0],(k,x)=>slow.push(1+3*x),1.1/st);
+    const cum=[0];let len=0;for(let k=1;k<N;k++){const d=c[k].distanceTo(c[k-1]);len+=d;cum.push(cum[k-1]+d*(slow[k]+slow[k-1])/2);}
+    const cost=cum[N-1];let h=0;
+    return {len,cost,at(L,out){L=Math.max(0,Math.min(cost,L));if(cum[h]>L)h=0;while(h<N-2&&cum[h+1]<L)h++;const g=cum[h+1]-cum[h];return N<2?out.copy(c[0]):out.lerpVectors(c[h],c[h+1],g>1e-9?(L-cum[h])/g:1);},
+      heading(L,r){if(N<3)return r;this.at(L,hv);const a=hv.clone(),k=Math.min(N-1,h+Math.round(2.2/st));hv.copy(c[k]).sub(a);return hv.length()>.4?near(Math.atan2(-hv.x,-hv.z),r):r;}};}
+  const hv=new THREE.Vector3();
+  // look: where to look on arrival (null keeps the direction); style 'print' = slow, from print to print; 'room' = the same, a little faster
+  function move(pos,look,style,then){if(shot){const f=shot.then;shot=null;if(f)f();}trip=null;
+    const w=waypoints(pos),path=smoothPath(w.pts),len=path.cost,y0=cur.yaw,p0=cur.pitch,end=w.pts[w.pts.length-1];
+    const A=look?yawPitchTo(end,look):{yaw:y0,pitch:p0};
+    if(reduce){cur.pos.copy(end);cur.yaw=near(A.yaw,y0);cur.pitch=A.pitch;tgt.pos.copy(end);tgt.yaw=cur.yaw;tgt.pitch=cur.pitch;vel.pos.set(0,0,0);vel.yaw=vel.pitch=0;if(then)then();return;}
+    const walk=look&&(style==='print'?path.len>10:w.pts.length>2||path.len>5),tmp=new THREE.Vector3();let y1=near(A.yaw,y0),T,yaws=null,E=ss;
+    if(style==='print')T=Math.min(9,Math.max(3.2,2.6+.5*len,2.8+1.05*Math.abs(y1-y0)));
+    else{T=Math.min(12,Math.max(2.6,2.1+.32*len,2.2+.8*Math.abs(y1-y0)));if(len>5)E=u=>cruise(u,.36);}
+    if(walk){ // look where you are going, then turn to the wall while slowing down
+      const N=600,raw=[],ahead=[];let r=y0;
+      for(let k=0;k<=N;k++){r=path.heading(E(k/N)*len,r);ahead.push(r);}
+      y1=near(A.yaw,r);const t0=Math.max(1.6,1.1*Math.abs(ahead[75]-y0)),t1=Math.max(2,1.15*Math.abs(y1-r)),pad=.7;T=Math.max(T,t0+t1+1.2);
+      for(let k=0;k<=N;k++){const t=k/N*T;let y=y0+(ahead[k]-y0)*ss((t-pad)/t0);y+=(y1-y)*ss((t-(T-t1-pad))/t1);raw.push(y);}
+      const sg=.6/T*N;yaws=raw.map((_,k)=>{const R=Math.min(k,N-k,Math.ceil(sg*4));let a=0,b=0;for(let q=-R;q<=R;q++){const g=Math.exp(-q*q/(2*sg*sg)),v=raw[k+q];a+=v*g;b+=g;}return a/b;});
+      const e0=y0-yaws[0],e1=y1-yaws[N];yaws=yaws.map((v,k)=>v+e0*(1-ss(k/N/.2))+e1*ss((k/N-.8)/.2));}
+    // and the line itself is softened in time, so no bend is ever felt as a knock
+    let line=null;if(w.pts.length>2){const N=600,raw=[];for(let k=0;k<=N;k++)raw.push(path.at(E(k/N)*len,new THREE.Vector3()));const sg=.4/T*N;
+      line=raw.map((_,k)=>{const v=new THREE.Vector3(),R=Math.min(k,N-k,Math.ceil(sg*4));let b=0;for(let q=-R;q<=R;q++){const g=Math.exp(-q*q/(2*sg*sg));v.addScaledVector(raw[k+q],g);b+=g;}return v.divideScalar(b);});}
+    // going along a wall, the camera eases back a little on the way and in again
+    let back=null;if(style==='print'&&!walk&&len>1.2){const n=end.clone().sub(look).setY(0).normalize();for(const a of [.45,.3,.15]){const m=path.at(len/2,tmp).clone().addScaledVector(n,a);if(areaAt(m.x,m.z)>=0){back=n.multiplyScalar(a);break;}}}
+    shot={path,line,len,T,t:0,E,yaws,y0,y1,p0,p1:A.pitch,back,then,v:vel.pos.clone().clampLength(0,3),vy:Math.max(-1.2,Math.min(1.2,vel.yaw)),vp:Math.max(-.6,Math.min(.6,vel.pitch))};
+    tgt.pos.copy(end);tgt.yaw=y1;tgt.pitch=A.pitch;}
+  function runShot(dt){const m=shot;m.t+=dt;const u=Math.min(1,m.t/m.T),e=m.E(u);if(m.line){const q=u*600,k=Math.min(599,Math.floor(q));cur.pos.lerpVectors(m.line[k],m.line[k+1],q-k);}else m.path.at(e*m.len,cur.pos);
+    if(m.back)cur.pos.addScaledVector(m.back,16*u*u*(1-u)*(1-u));
+    if(m.yaws){const q=u*(m.yaws.length-1),k=Math.min(m.yaws.length-2,Math.floor(q));cur.yaw=m.yaws[k]+(m.yaws[k+1]-m.yaws[k])*(q-k);}else cur.yaw=m.y0+(m.y1-m.y0)*e;
+    cur.pitch=m.p0+(m.p1-m.p0)*ss(u);
+    // pressed again on the way: the old speed fades into the new move instead of stopping dead
+    const tau=Math.min(1.6,m.T),x=Math.min(1,m.t/tau),h=tau*x*(1-x)*(1-x)*(1-x);cur.pos.addScaledVector(m.v,h);cur.yaw+=m.vy*h;cur.pitch+=m.vp*h;
+    if(u>=1){shot=null;tgt.pos.copy(cur.pos);tgt.yaw=cur.yaw;tgt.pitch=cur.pitch;if(m.then)m.then();}}
+  function goPose(pos,look,style,then){move(pos,look,style||'room',then);}
   function viewWork(i){
     const w=works[i];focused=i;
     const vf=THREE.MathUtils.degToRad(camera.fov)/2,hf=Math.atan(Math.tan(vf)*camera.aspect);
     const dist=Math.max(.9,(w.size*1.1)/Math.tan(Math.min(vf,hf)));
-    goPose(w.center.clone().addScaledVector(w.normal,dist),w.center,true);
+    let d0=0;for(let d=.8;d<=dist+.001;d+=.05){const q=w.center.clone().addScaledVector(w.normal,d);if(areaAt(q.x,q.z)>=0)d0=d;else if(d0)break;} // never through the wall behind you
+    goPose(w.center.clone().addScaledVector(w.normal,d0||dist),w.center,'print');
     card.querySelector('h2').textContent=w.title;card.querySelector('.meta').innerHTML=w.meta;card.hidden=false;hint.classList.add('gone');
     [[prevB,w.left],[nextB,w.right]].forEach(([b,k])=>{b.disabled=k===-1;b.style.opacity=k===-1?.25:'';});
   }
@@ -380,13 +439,13 @@ function run(cfg){
     const s=works[i].series;do{i=(i+d+works.length)%works.length;}while(works[i].series!==s);viewWork(i);};
   prevB.onclick=()=>stepWork(-1);nextB.onclick=()=>stepWork(1);
   if(works.length<2){prevB.hidden=true;nextB.hidden=true;}
-  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);};views.appendChild(b);});
+  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look);};views.appendChild(b);});
 
-  ROOMS.jump=(p,l)=>{route=[];tgt.pos.set(p[0],EYE,p[2]);cur.pos.copy(tgt.pos);const a=yawPitchTo(cur.pos,new THREE.Vector3(...l));cur.yaw=tgt.yaw=a.yaw;cur.pitch=tgt.pitch=a.pitch;unfocus();hint.classList.add('gone');};
+  ROOMS.jump=(p,l)=>{shot=null;trip=null;vel.pos.set(0,0,0);vel.yaw=vel.pitch=0;tgt.pos.set(p[0],EYE,p[2]);cur.pos.copy(tgt.pos);const a=yawPitchTo(cur.pos,new THREE.Vector3(...l));cur.yaw=tgt.yaw=a.yaw;cur.pitch=tgt.pitch=a.pitch;unfocus();hint.classList.add('gone');};
   ROOMS.camera=camera;ROOMS.works=works;ROOMS.renderer=renderer;ROOMS.scene=scene;ROOMS.unfocus=unfocus;ROOMS.info=()=>({pos:cur.pos,focused,busy,loaded:works.filter(w=>w.tier).length,shown:works.filter(w=>w.img.material.map).length});
-  ROOMS.go=(pos,look)=>{unfocus();goPose(pos,look,true);};if(room.ready)room.ready({top,views,root,hint,stage});
+  ROOMS.go=(pos,look,then)=>{unfocus();goPose(pos,look,'room',then);};ROOMS.moving=()=>!!shot;ROOMS.path=()=>shot&&waypoints(tgt.pos);ROOMS.view=viewWork;if(room.ready)room.ready({top,views,root,hint,stage});
   function forward(){return new THREE.Vector3(-Math.sin(tgt.yaw),0,-Math.cos(tgt.yaw));}
-  function nudge(f,s){route=[];const fw=forward(),sd=new THREE.Vector3(-fw.z,0,fw.x);const dx=fw.x*f+sd.x*s,dz=fw.z*f+sd.z*s;const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.25));for(let i=0;i<n;i++)tryMove(tgt.pos,dx/n,dz/n);tgt.pos.y=EYE;posRate=3.2;}
+  function nudge(f,s){stopShot();const fw=forward(),sd=new THREE.Vector3(-fw.z,0,fw.x);const dx=fw.x*f+sd.x*s,dz=fw.z*f+sd.z*s;const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.25));for(let i=0;i<n;i++)tryMove(tgt.pos,dx/n,dz/n);tgt.pos.y=EYE;posRate=3.2;}
 
   // ---- input: drag to look, tap to go, wheel and pinch to move (all damped) ----
   const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
@@ -397,7 +456,7 @@ function run(cfg){
   stage.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pinch&&pts.size===2){const [a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y);nudge((d-pinch.d)*.006,0);pinch.d=d;if(focused>=0)unfocus();hint.classList.add('gone');return;}
     if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(!drag.moved&&Math.hypot(dx,dy)>6){drag.moved=true;stage.classList.add('dragging');}
+    if(!drag.moved&&Math.hypot(dx,dy)>6){drag.moved=true;stopShot();drag.x=e.clientX;drag.y=e.clientY;drag.yaw=tgt.yaw;drag.pitch=tgt.pitch;stage.classList.add('dragging');return;}
     if(drag.moved){const k=(e.pointerType==='touch'?1.5:1)*Math.PI/innerHeight*.85;tgt.yaw=drag.yaw+dx*k;tgt.pitch=Math.max(-.6,Math.min(.5,drag.pitch+dy*k));lookRate=9;hint.classList.add('gone');}});
   function endPointer(e,tapOk){pts.delete(e.pointerId);stage.classList.remove('dragging');
     if(tapOk&&drag&&!drag.moved&&!pinch)tap(e.clientX,e.clientY);
@@ -409,7 +468,7 @@ function run(cfg){
     const hit=ray.intersectObjects(scene.children,true).filter(h=>h.object.visible&&h.object.material&&!h.object.material.transparent)[0];if(!hit)return;
     const art=hit.object.userData.art;if(art){const i=works.findIndex(w=>w.g===art);if(i>=0){viewWork(i);return;}}
     if(hit.object.userData.act){hit.object.userData.act();return;}
-    if(hit.object.name==='floor'){unfocus();routeTo(new THREE.Vector3(hit.point.x,EYE,hit.point.z));posRate=1.8;hint.classList.add('gone');}
+    if(hit.object.name==='floor'){unfocus();move(new THREE.Vector3(hit.point.x,EYE,hit.point.z),null,'room');hint.classList.add('gone');}
   }
   let wheelAcc=0;
   stage.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaMode===1?e.deltaY*30:e.deltaY;wheelAcc+=Math.max(-120,Math.min(120,d));if(focused>=0)unfocus();hint.classList.add('gone');},{passive:false});
@@ -423,20 +482,22 @@ function run(cfg){
   addEventListener('resize',resize);resize();
 
   // a guided walk along given points, eyes and all (the stairs)
-  let trip=null;ROOMS.travel=(pts,dur,at,done)=>{unfocus();pts=[cur.pos.clone(),...pts];const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));trip={pts,cum,len:cum[cum.length-1],t:0,dur,at,done};};
+  ROOMS.travel=(pts,dur,at,done)=>{unfocus();shot=null;pts=[cur.pos.clone(),...pts];const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));trip={pts,cum,len:cum[cum.length-1],t:0,dur,at,done};};
+  moving=()=>!!(shot||trip);
   let last=performance.now();
   function frame(now){
     const dt=Math.min(.05,(now-last)/1000);last=now;
     if(wheelAcc){const step=wheelAcc*.0022;nudge(-step,0);wheelAcc*=.0;}
     const sp=1.4*dt;let f=0,s=0;
     if(keys['w']||(focused<0&&keys['arrowup']))f+=sp;if(keys['s']||(focused<0&&keys['arrowdown']))f-=sp;if(keys['a'])s-=sp;if(keys['d'])s+=sp;
-    if(focused<0){if(keys['arrowleft']){tgt.yaw+=1.2*dt;lookRate=6;}if(keys['arrowright']){tgt.yaw-=1.2*dt;lookRate=6;}}
+    if(focused<0){if(shot&&(keys['arrowleft']||keys['arrowright']))stopShot();if(keys['arrowleft']){tgt.yaw+=1.2*dt;lookRate=6;}if(keys['arrowright']){tgt.yaw-=1.2*dt;lookRate=6;}}
     if(f||s){if(focused>=0)unfocus();nudge(f*2,s*2);hint.classList.add('gone');}
-    if(trip){trip.t+=dt;const u=Math.min(1,trip.t/trip.dur),e=u*u*(3-2*u)*.5+u*.5,L=trip.len*e;let k=1;while(k<trip.cum.length-1&&trip.cum[k]<L)k++;const a=trip.pts[k-1],b=trip.pts[k],q=(L-trip.cum[k-1])/Math.max(1e-6,trip.cum[k]-trip.cum[k-1]);
-      cur.pos.lerpVectors(a,b,q);tgt.pos.copy(cur.pos);route=[];const A=yawPitchTo(a,b);setYaw(A.yaw);tgt.pitch=A.pitch*.55;lookRate=2.4;if(trip.done&&trip.t>trip.at){const f=trip.done;trip.done=null;f();}}
+    if(trip){trip.t+=dt;const u=Math.min(1,trip.t/trip.dur),e=cruise(u,.3),L=trip.len*e;let k=1;while(k<trip.cum.length-1&&trip.cum[k]<L)k++;const a=trip.pts[k-1],b=trip.pts[k],q=(L-trip.cum[k-1])/Math.max(1e-6,trip.cum[k]-trip.cum[k-1]);
+      cur.pos.lerpVectors(a,b,q);tgt.pos.copy(cur.pos);const A=yawPitchTo(a,b);setYaw(A.yaw);tgt.pitch=A.pitch*.55;lookRate=2.4;if(trip.done&&trip.t>trip.at){const f=trip.done;trip.done=null;f();}}
     const kp=reduce?1:1-Math.exp(-dt*posRate), kl=reduce?1:1-Math.exp(-dt*lookRate);
-    if(route.length&&cur.pos.distanceTo(tgt.pos)<.45)tgt.pos.copy(route.shift());
-    cur.pos.lerp(tgt.pos,kp);cur.yaw+=(tgt.yaw-cur.yaw)*kl;cur.pitch+=(tgt.pitch-cur.pitch)*kl;
+    const b0=cur.pos.clone(),by=cur.yaw,bp=cur.pitch;
+    if(shot)runShot(dt);else{cur.pos.lerp(tgt.pos,kp);cur.yaw+=(tgt.yaw-cur.yaw)*kl;cur.pitch+=(tgt.pitch-cur.pitch)*kl;}
+    if(dt>0){vel.pos.subVectors(cur.pos,b0).divideScalar(dt);vel.yaw=(cur.yaw-by)/dt;vel.pitch=(cur.pitch-bp)/dt;}
     camera.position.copy(cur.pos);camera.rotation.set(cur.pitch,cur.yaw,0);
     if(cfg.lazy&&started)lazyTick(now);if(room.tick)room.tick(dt,camera);
     renderer.render(scene,camera);requestAnimationFrame(frame);

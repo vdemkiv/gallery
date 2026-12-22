@@ -342,14 +342,14 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   function fade(fn){const v=document.querySelector('.rm-loading');v.style.transition='opacity .35s';v.querySelector('p').textContent='';v.classList.remove('done');setTimeout(()=>{fn();setTimeout(()=>v.classList.add('done'),120);},380);}
   // walk to the stair, climb it (or go down), and carry on into the next floor
   function takeStair(k){if(going||!FOOT[k])return;going=true;ui.hint.classList.add('gone');R.unfocus();const f=k==='up'?up:down,l=lv+(k==='up'?1:-1),url=pageOf(l)+'?at='+k,s0=FOOT[k];
-    const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,p=R.info().pos,near=Math.hypot(p.x-s0[0][0],p.z-s0[0][2])<9;
+    const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,p=R.info().pos,near=Math.hypot(p.x-s0[0][0],p.z-s0[0][2])<18;
     const y0=k==='up'?0:-RISE,mid=(NS/2)*RUN,pt=(q,y)=>V(at0(f,q),y0+y+1.6,ZS(at0(f,q)));
     const run=[pt(0,0),pt(mid,RISE/2),pt(mid+REST,RISE/2),pt(FLEN,RISE)];if(k==='down')run.reverse();
     const climb=()=>R.travel([V(...s0[0]),...run],calm?0:4.2,3.1,()=>leave(url,k==='down'));
     if(calm){leave(url,k==='down');return;}
-    if(near){R.go(V(...s0[0]),V(...s0[1]));setTimeout(climb,1500);}else fade(()=>{R.jump(s0[0],s0[1]);setTimeout(climb,700);});}
+    if(near)R.go(V(...s0[0]),V(...s0[1]),climb);else fade(()=>{R.jump(s0[0],s0[1]);setTimeout(climb,700);});}
   const V3=a=>V(...a);
-  function visit(id){const s=id==='hall'?HALL:STAND[id];const p=R.info().pos;if(Math.hypot(p.x-s[0][0],p.z-s[0][2])<13)R.go(V3(s[0]),V3(s[1]));else fade(()=>R.jump(s[0],s[1]));}
+  function visit(id){const s=id==='hall'?HALL:STAND[id];R.go(V3(s[0]),V3(s[1]));}
   // left and right on the caption follow the wall: to the neighbouring print, round the corner, and on around the room
   function neighbours(){const W=R.works,by={};W.forEach((w,i)=>{const x=w.center.x+w.normal.x*.5,z=w.center.z+w.normal.z*.5,c=cells.find(c=>x>c.x0&&x<c.x1&&z>c.z0&&z<c.z1);if(!c)return;
       const n=w.normal,side=n.z>.5?0:n.x<-.5?1:n.z<-.5?2:3,p=w.center;(by[c.id]=by[c.id]||[]).push({i,side,row:-Math.round(p.y*5),along:[p.x,p.z,-p.x,-p.z][side]});});
