@@ -38,38 +38,51 @@ L.lay=function(THREE,scene){scene.updateMatrixWorld(true);
     r.charts.forEach(c=>c.tris.forEach(t=>{for(let k=0;k<3;k++){const q=uvOf(c,r.P,t*9+k*3);r.T[t*6+k*2]=q[0];r.T[t*6+k*2+1]=q[1];}}));});
   let sum=charts.length*7+H;charts.forEach(c=>{sum=(sum*31+c.w*17+c.h)%1000003;});
   return {W,H,charts,recs:out,arts,key:sum};};
-const layers={kW:{value:null},kC:{value:null},kP:{value:null},lW:{value:null},lC:{value:null},lP:{value:null},lY:{value:null}};L.u=layers;
+const layers={kW:{value:null},kC:{value:null},kP:{value:null},lW:{value:null},lC:{value:null},lP:{value:null},lY:{value:null},lM:{value:null}};L.u=layers;
+const SHINE=['.046','.34'];
 const refl={value:null},res={value:null},shine={value:1};
 /* ---------- the one material: colour x light ---------- */
-const HEAD='attribute vec2 lmuv;varying vec2 vLm;\n#include <common>',FH='varying vec2 vLm;uniform sampler2D lW,lC,lP,lY;uniform vec3 kW,kC,kP;\n#include <common>\nfloat hs(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}\n';
+const HEAD='attribute vec2 lmuv;varying vec2 vLm;\n#include <common>',DECL='uniform sampler2D lW,lC,lP,lY;uniform vec3 kW,kC,kP;\n',MIX='vec3 y_=texture2D(lY,vLm).rgb;y_*=y_*y_;vec3 lgt=(texture2D(lW,vLm).rgb*kW*y_.r+texture2D(lC,vLm).rgb*kC*y_.g+texture2D(lP,vLm).rgb*kP*y_.b)',FH='varying vec2 vLm;\n#include <common>\nfloat hs(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}\n';
+let pre=false; // true: the four light pictures are mixed into one beforehand, so a pixel looks up one and not four
 function lit(THREE,src,o){o=o||{};const m=new THREE.MeshBasicMaterial({color:src.color?src.color.clone():0xffffff,map:src.map||null,vertexColors:!!o.vc,side:src.side});
   if(o.min){m.userData.min=o.min;}
   m.onBeforeCompile=s=>{Object.assign(s.uniforms,layers,{refl,res,shine});
     s.vertexShader=s.vertexShader.replace('#include <common>',HEAD+(o.floor?'\nvarying vec3 vWp;':'')).replace('#include <begin_vertex>','#include <begin_vertex>\nvLm=lmuv;'+(o.floor?'vWp=(modelMatrix*vec4(position,1.)).xyz;':''));
-    s.fragmentShader=s.fragmentShader.replace('#include <common>',FH+(o.floor?'varying vec3 vWp;uniform sampler2D refl;uniform vec2 res;uniform float shine;\n':''))
-      .replace('#include <color_fragment>','#include <color_fragment>\nvec3 y_=texture2D(lY,vLm).rgb;y_*=y_*y_;vec3 lgt=(texture2D(lW,vLm).rgb*kW*y_.r+texture2D(lC,vLm).rgb*kC*y_.g+texture2D(lP,vLm).rgb*kP*y_.b)*'+RANGE.toFixed(2)+';'+(o.art?'lgt*='+(o.gain||1).toFixed(3)+'*pow(1.15/max(dot(lgt,vec3(.3,.6,.1)),.04),.42);':'')+'diffuseColor.rgb*=lgt;')
+    s.fragmentShader=s.fragmentShader.replace('#include <common>',(pre?'uniform sampler2D lM;\n':DECL)+FH+(o.floor?'varying vec3 vWp;uniform sampler2D refl;uniform vec2 res;uniform float shine;\n':''))
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+(pre?'vec3 lgt=texture2D(lM,vLm).rgb':MIX)+'*'+RANGE.toFixed(2)+';'+(o.art?'lgt*='+(o.gain||1).toFixed(3)+'*pow(1.15/max(dot(lgt,vec3(.3,.6,.1)),.04),.42);':'')+'diffuseColor.rgb*=lgt;')
       .replace('#include <tonemapping_fragment>','#include <tonemapping_fragment>\n'+(o.floor?
         // a satin varnish: a soft, blurred image of the room, faint underfoot and clearer towards the far end
-        'if(shine>.0){vec3 vd=normalize(cameraPosition-vWp);float gz=1.-clamp(vd.y,0.,1.);float fr=.024+.20*gz*gz*gz*gz*gz;vec2 su=gl_FragCoord.xy/res;su.y=1.-su.y;float gr=dot(diffuseColor.rgb,vec3(.33))/max(.001,dot(lgt,vec3(.33)));vec2 jt=vec2((gr-.45)*.006,(gr-.45)*.018);'+
-        'vec3 rf=texture2D(refl,su+jt,2.6).rgb*.5+texture2D(refl,su-jt,4.).rgb*.5;gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*.6)+rf*fr*shine;}':''))
+        // the picture is blurred beforehand and is not disturbed by the grain, so its edges stay still while you walk
+        'if(shine>.0){vec3 vd=normalize(cameraPosition-vWp);float gz=1.-clamp(vd.y,0.,1.);float fr='+SHINE[0]+'+'+SHINE[1]+'*gz*gz*gz*gz*gz;vec2 su=gl_FragCoord.xy/res;su.y=1.-su.y;'+
+        'vec3 rf=pow(texture2D(refl,su).rgb,vec3(2.2));gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*.6)+rf*fr*shine;}':''))
       .replace('#include <encodings_fragment>','#include <encodings_fragment>\ngl_FragColor.rgb+=(hs(gl_FragCoord.xy)-.5)/255.;');};
   m.customProgramCacheKey=()=>'lit'+(o.floor?'f':'')+(o.art?'a'+(o.gain||''):'')+(o.vc?'v':'');return m;}
 /* ---------- lay the light over the building ---------- */
 L.start=function(level){if(window.__dump)return;const THREE=window.THREE,scene=R.scene,rd=R.renderer;const lay=L.last=L.lay(THREE,scene);
-  const V=(x,y,z)=>new THREE.Vector3(x,y,z);layers.kW.value=V(1,1,1);layers.kC.value=V(1,1,1);layers.kP.value=V(1,1,1);
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z);pre=rd.capabilities.isWebGL2&&!!(rd.extensions.get('EXT_color_buffer_float')||rd.extensions.get('EXT_color_buffer_half_float'))&&new URLSearchParams(location.search).get('mix')!=='0';
+  // one flat pass over a whole picture: used to mix the light and to blur the reflection
+  const fsC=new THREE.OrthographicCamera(-1,1,1,-1,0,1),fsM=new THREE.Mesh(new THREE.PlaneGeometry(2,2)),fsS=new THREE.Scene();fsM.frustumCulled=false;fsS.add(fsM);
+  const flat=(fs,uniforms)=>new THREE.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,toneMapped:false,vertexShader:'varying vec2 vLm;void main(){vLm=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 vLm;'+fs});
+  const pass=(m,to)=>{fsM.material=m;rd.setRenderTarget(to);rd.render(fsS,fsC);rd.setRenderTarget(null);};
+  layers.kW.value=V(1,1,1);layers.kC.value=V(1,1,1);layers.kP.value=V(1,1,1);
   const ver=(L.key||{})[level];if(ver&&ver[0]!==lay.key)console.warn('light: level '+level+' has changed, run tools/bake.sh ('+lay.key+')');
-  [['y','lY'],['w','lW'],['c','lC'],['p','lP']].forEach(([s,k])=>{const t=new THREE.TextureLoader().load('img/light/l'+level+'-'+s+'.webp'+(ver?'?'+ver[1]:''));if(s==='y')t.format=THREE.RGBFormat;t.generateMipmaps=false;t.minFilter=t.magFilter=THREE.LinearFilter;t.flipY=false;layers[k].value=t;});
+  const all=[],phone=Math.min(screen.width,screen.height)<600;let got=0,mixed=null,mixM=null;
+  L.mix=()=>{if(!pre||got<4)return;if(!mixed){mixed=new THREE.WebGLRenderTarget(lay.W,lay.H,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});mixM=flat(DECL+'void main(){'+MIX+';gl_FragColor=vec4(lgt,1.);}',layers);}
+    pass(mixM,mixed);layers.lM.value=mixed.texture;if(phone)all.forEach(t=>t.dispose());};
+  [['y','lY'],['w','lW'],['c','lC'],['p','lP']].forEach(([s,k])=>{const t=new THREE.TextureLoader().load('img/light/l'+level+'-'+s+'.webp'+(ver?'?'+ver[1]:''),()=>{if(++got===4)L.mix();});if(s==='y')t.format=THREE.RGBFormat;all.push(t);t.generateMipmaps=false;t.minFilter=t.magFilter=THREE.LinearFilter;t.flipY=false;layers[k].value=t;});
   // one mesh per material and room side: a few draws in place of a thousand. The parts stay behind, unseen, so a tap still finds them.
   const unseen=new THREE.MeshBasicMaterial({visible:false,side:THREE.DoubleSide}),groups=new Map(),mats=new Map();
-  const matOf=(o)=>{const m=o.material,fl=o.name==='floor'||o.userData.thr,vc=m.vertexColors&&!!o.geometry.attributes.color,key=m.uuid+(fl?'f':'')+(vc?'v':'');let q=mats.get(key);if(!q)mats.set(key,q=lit(THREE,m,{floor:fl,vc}));q.userData.fl=fl;return q;};
+  const matOf=(o,low)=>{const m=o.material,fl=o.name==='floor'||o.userData.thr,vc=m.vertexColors&&!!o.geometry.attributes.color,key=m.uuid+(low?'u':'')+(fl?'f':'')+(vc?'v':'');let q=mats.get(key);if(!q)mats.set(key,q=lit(THREE,m,{floor:fl,vc}));q.userData.fl=fl||low;if(m.userData.fixture)q.color.multiplyScalar(.22);return q;};
   lay.recs.forEach(r=>{const o=r.o;
     if(o.isInstancedMesh){const m=matOf(o),a=new Float32Array(o.geometry.attributes.position.count*2);for(let i=0;i<a.length;i+=2){a[i]=r.T[0];a[i+1]=r.T[1];}o.geometry.setAttribute('lmuv',new THREE.BufferAttribute(a,2));o.material=m;return;}
     // the sill plates of a doorway reach a little under each other, so no line of light shows between them
     if(o.userData.thr){const c=new THREE.Box3().setFromArray(r.P).getCenter(new THREE.Vector3());for(let i=0;i<r.P.length;i+=3){r.P[i]+=Math.sign(r.P[i]-c.x)*.012;r.P[i+2]+=Math.sign(r.P[i+2]-c.z)*.012;}}
-    const m=matOf(o);let g=groups.get(m);if(!g)groups.set(m,g={P:[],T:[],U:[],C:m.vertexColors?[]:null});g.P.push(r.P);g.T.push(r.T);
+    // what lies wholly under the floor is kept apart, so the reflection can leave it out
+    let top=-1e9;for(let i=1;i<r.P.length;i+=3)top=Math.max(top,r.P[i]);
+    const m=matOf(o,top<.02);let g=groups.get(m);if(!g)groups.set(m,g={P:[],T:[],U:[],C:m.vertexColors?[]:null});g.P.push(r.P);g.T.push(r.T);
     const G=o.geometry,ix=G.index,u=G.attributes.uv,c=G.attributes.color,n=r.nt*3,uu=new Float32Array(n*2),cc=g.C&&new Float32Array(n*3);
     for(let i=0;i<n;i++){const k=ix?ix.getX(i):i;if(u){uu[i*2]=u.getX(k);uu[i*2+1]=u.getY(k);}if(cc){cc[i*3]=c.getX(k);cc[i*3+1]=c.getY(k);cc[i*3+2]=c.getZ(k);}}
-    g.U.push(uu);if(cc)g.C.push(cc);o.material=unseen;o.matrixAutoUpdate=false;});
+    g.U.push(uu);if(cc)g.C.push(cc);o.material=unseen;o.matrixAutoUpdate=false;if(!o.children.length){o.visible=false;o.userData.proxy=true;}});
   const cat=l=>{const a=new Float32Array(l.reduce((s,x)=>s+x.length,0));let k=0;l.forEach(x=>{a.set(x,k);k+=x.length;});return a;};
   const floors=[];groups.forEach((g,m)=>{const q=new THREE.BufferGeometry(),b=(k,l,s)=>q.setAttribute(k,new THREE.BufferAttribute(cat(l),s));b('position',g.P,3);b('lmuv',g.T,2);b('uv',g.U,2);if(g.C)b('color',g.C,3);
     const e=new THREE.Mesh(q,m);e.raycast=()=>{};e.frustumCulled=false;e.matrixAutoUpdate=false;scene.add(e);if(m.userData.fl)floors.push(e);});
@@ -86,16 +99,19 @@ L.start=function(level){if(window.__dump)return;const THREE=window.THREE,scene=R
   {const l=[];scene.traverse(o=>{if(o.isLight)l.push(o);});l.forEach(o=>o.parent.remove(o));rd.shadowMap.enabled=false;}
   const v=document.createElement('div');v.setAttribute('aria-hidden','true');v.style.cssText='position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 90% 85% at 50% 48%,rgba(0,0,0,0) 60%,rgba(12,10,8,.20) 100%)';document.getElementById('stage').after(v);
   // ---------- the floor gives back the room ----------
-  const rt=new THREE.WebGLRenderTarget(512,256,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,encoding:THREE.sRGBEncoding});refl.value=rt.texture;res.value=new THREE.Vector2(1,1);
-  const mc=new THREE.PerspectiveCamera(),pl=new THREE.Plane(),cp=new THREE.Vector4(),q=new THREE.Vector4(),sz=new THREE.Vector2(),off=new URLSearchParams(location.search).get('shine')==='0';mc.rotation.order='YXZ';if(off)shine.value=0;
-  L.slow=0;
-  R.before=function(cam){if(off||L.slow>1){shine.value=0;return;}
+  // drawn small with smooth edges, then blurred across and along; always the same way, so it never jumps
+  const o_={minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false,stencilBuffer:false,encoding:THREE.sRGBEncoding},gl2=rd.capabilities.isWebGL2;
+  const rt=new (gl2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget)(256,128,o_),r1=new THREE.WebGLRenderTarget(256,128,Object.assign({},o_,{depthBuffer:false})),r2=r1.clone();refl.value=r2.texture;res.value=new THREE.Vector2(1,1);
+  const bu={t:{value:null},d:{value:new THREE.Vector2()}},blur=flat('uniform sampler2D t;uniform vec2 d;void main(){vec3 c=texture2D(t,vLm).rgb*.2;float s=.2;for(int i=1;i<=6;i++){float k=float(i)*.45,w=.2*exp(-.5*k*k);c+=w*(texture2D(t,vLm+d*k).rgb+texture2D(t,vLm-d*k).rgb);s+=2.*w;}gl_FragColor=vec4(c/s,1.);}',bu);
+  // small things that a blurred floor would not show are left out of it
+  R.camera.layers.enable(1);R.works.forEach(w=>w.g.traverse(o=>{if(o.isMesh&&o.material.transparent)o.layers.set(1);}));
+  const mc=new THREE.PerspectiveCamera(),sz=new THREE.Vector2(),off=new URLSearchParams(location.search).get('shine')==='0';mc.rotation.order='YXZ';if(off)shine.value=0;
+  R.before=function(cam){if(off)return;
     rd.getDrawingBufferSize(sz);res.value.copy(sz);const top=cam.rotation.x-cam.fov*Math.PI/360;if(cam.position.y<.25||top>0){shine.value=cam.position.y<.25?0:1;return;}shine.value=1;
-    const w=Math.min(900,Math.round(sz.x*(L.slow?.28:.42))),h=Math.round(w*sz.y/sz.x);if(rt.width!==w||rt.height!==h)rt.setSize(w,h);
+    const h=Math.round(Math.min(640,Math.max(380,innerHeight*.7))),w=Math.round(h*sz.x/sz.y);if(rt.width!==w||rt.height!==h)[rt,r1,r2].forEach(t=>t.setSize(w,h));
     mc.position.set(cam.position.x,-cam.position.y,cam.position.z);mc.rotation.set(-cam.rotation.x,cam.rotation.y,0);mc.projectionMatrix.copy(cam.projectionMatrix);mc.updateMatrixWorld(true);
-    // nothing below the floor may show: the near plane is laid along it
-    pl.set(V(0,1,0),-.004).applyMatrix4(mc.matrixWorldInverse);cp.set(pl.normal.x,pl.normal.y,pl.normal.z,pl.constant);const e=mc.projectionMatrix.elements;q.x=(Math.sign(cp.x)+e[8])/e[0];q.y=(Math.sign(cp.y)+e[9])/e[5];q.z=-1;q.w=(1+e[10])/e[14];cp.multiplyScalar(2/cp.dot(q));e[2]=cp.x;e[6]=cp.y;e[10]=cp.z+1;e[14]=cp.w;mc.projectionMatrixInverse.copy(mc.projectionMatrix).invert();
-    floors.forEach(f=>f.visible=false);rd.setRenderTarget(rt);rd.clear();rd.render(scene,mc);rd.setRenderTarget(null);floors.forEach(f=>f.visible=true);};
+    floors.forEach(f=>f.visible=false);rd.setRenderTarget(rt);rd.clear();rd.render(scene,mc);rd.setRenderTarget(null);floors.forEach(f=>f.visible=true);
+    bu.t.value=rt.texture;bu.d.value.set(.0045*h/w,0);pass(blur,r1);bu.t.value=r1.texture;bu.d.value.set(0,.0085);pass(blur,r2);};
   // average light on the prints, so the eye settles on them at every hour
   return lay;};
 /* ---------- for the bake: the building as triangles ---------- */
@@ -117,4 +133,4 @@ L.dump=function(level){const THREE=window.THREE,scene=R.scene,lay=L.lay(THREE,sc
   const heads=(R.heads||[]).flatMap(h=>[...h.p,...h.t,h.hw,h.hh,h.k]);
   return {eyes:(L.eyes||[]).flat(),W:lay.W,H:lay.H,key:lay.key,level,T,C,heads,gw:!!window.FLOORS.levels[level].glassWall,sun:(window.FLOORS.levels[level].sun||{}).intensity||.95};};
 })();
-window.LIGHT.key={"3":[625979,"868145"],"4":[993069,"7a75b4"],"7":[819930,"ca74fd"],"2":[984551,"c1d62d"],"5":[851550,"fdc191"],"6":[456447,"bd5f4c"]};
+window.LIGHT.key={"3":[625979,"0f6736"],"4":[92014,"b93565"],"7":[819930,"48f07e"],"2":[984551,"34456b"],"5":[608963,"3c2615"],"6":[456447,"0d1dce"]};

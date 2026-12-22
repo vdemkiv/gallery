@@ -230,16 +230,16 @@ function run(cfg){
   const small=Math.min(screen.width,screen.height)<600;const NEAR=small?14:26,FAR=small?20:34;
   const sizeOf=(w,t)=>/[?&]format=\d+w/.test(w.file)?w.file.replace(/format=\d+w/,'format='+(t>1?(small?1500:2500):(small?750:1000))+'w'):w.file.replace(/-1000w\.jpg$/,t>1?(small?'-1000w.jpg':'-2000w.jpg'):'-1000w.jpg');
   const lazyMgr=new THREE.LoadingManager(),lazyLoader=new THREE.TextureLoader(lazyMgr);let busy=0;
-  function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;w.img.material.needsUpdate=true;if(old&&old!==t&&old!==w.low)old.dispose();w.tier=tier;
+  function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;if(!old)w.img.material.needsUpdate=true;if(old&&old!==t&&old!==w.low)old.dispose();w.tier=tier;
     const c=new THREE.Color(cfg.printTint||0xdcd8d0);w.img.material.color.copy(c);}
   // a small copy of every print on the floor is loaded at the start and kept, so no frame is ever empty, however far away
   const lowUrl=w=>w.file.replace(/([?&]format=)\d+w/,(m,q)=>q+'500w').replace(/-1000w\.jpg$/,'-500w.jpg');let lows=0;
   function fetchLow(w,cb){w.lowing=true;lows++;lazyLoader.load(lowUrl(w),async t=>{if(t.image.decode)try{await t.image.decode();}catch(e){}lows--;w.lowing=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;w.low=t;
       if(!w.img.material.map){const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.02)){w.a=a;w.fit(a);}put(w,t,0);}if(cb)cb();},undefined,()=>{lows--;w.lowing=false;w.lowFail=(w.lowFail||0)+1;w.lowRetry=performance.now()+2500*w.lowFail;if(cb)cb();});}
   function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.low&&lowUrl(w)===u){put(w,w.low,tier);if(cb)cb();return;}if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
-    busy++;w.want=tier;lazyLoader.load(u,t=>{busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
-      const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}if(moving()&&started&&w.img.material.map)late.push([w,t,tier]);else put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
-  let lazyT=0;const late=[];let moving=()=>false;
+    busy++;w.want=tier;lazyLoader.load(u,async t=>{if(t.image.decode)try{await t.image.decode();}catch(e){}busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
+      const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}if(started&&w.img.material.map)late.push([w,t,tier]);else put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
+  let lazyT=0,warmT=0;const eye={t:0,u:0};const late=[];let moving=()=>false;
   const upload=t=>{if(t&&t.image&&renderer.properties.get(t).__version!==t.version)try{renderer.initTexture(t);}catch(e){}};
   const fresh=t=>t&&t.image&&t.version>0&&renderer.properties.get(t).__version!==t.version;
   function warmOne(){let t=null;scene.traverse(o=>{if(t||!o.material)return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{for(const k of ['map','normalMap','roughnessMap','emissiveMap','aoMap','lightMap','alphaMap','bumpMap'])if(!t&&fresh(m[k]))t=m[k];});});if(t)upload(t);return !!t;}
@@ -247,7 +247,11 @@ function run(cfg){
     renderer.render(scene,camera);c.forEach(o=>o.frustumCulled=true);g.forEach(o=>o.visible=false);}
   // the small copies keep arriving during a walk, the nearest first
   function lowTick(){if(lows>5)return;const p=camera.position,now=performance.now();works.filter(w=>!w.low&&!w.lowing&&!(w.lowRetry>now)).sort((a,b)=>a.center.distanceToSquared(p)-b.center.distanceToSquared(p)).slice(0,6-lows).forEach(w=>fetchLow(w));}
-  function lazyTick(now){lowTick();if(moving())return;if(late.length){const [w,t,k]=late.shift();put(w,t,k);return;}if(warmOne())return;if(now-lazyT<250)return;lazyT=now;const p=camera.position;
+  function lazyTick(now){lowTick();if(moving())return;
+    // while you look around, sharper copies wait for a quiet moment (or come one at a time, a good while apart)
+    const p0=camera.position,r0=camera.rotation;if(eye.x!==p0.x||eye.z!==p0.z||eye.p!==r0.x||eye.r!==r0.y){eye.x=p0.x;eye.z=p0.z;eye.p=r0.x;eye.r=r0.y;eye.t=now;}
+    if(now-eye.t<220&&now-eye.u<1500)return;
+    if(late.length){const [w,t,k]=late.shift();put(w,t,k);eye.u=now;return;}if(now>warmT){if(warmOne())return;warmT=now+1500;}if(now-lazyT<250)return;lazyT=now;const p=camera.position;
     if(focused>=0){const w=works[focused];if(w.tier<2&&!w.want&&!(w.retry>now)&&cur.pos.distanceTo(tgt.pos)<1.2)fetchPrint(w,2);}
     const L=works.map((w,i)=>({w,i,d:w.center.distanceTo(p)}));
     L.forEach(({w,i,d})=>{if(w.want)return;
@@ -329,23 +333,33 @@ function run(cfg){
       o.intensity*=o.isHemisphereLight?.42:o.isAmbientLight?.42:o.isDirectionalLight?.34:.26;});
     scene.traverse(o=>{if(o.userData.pano)o.traverse(m=>{if(m.material&&m.material.color)m.material.color.multiplyScalar(.85);});});
     const can=new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:.38,metalness:.6});can.userData.fixture=true;
-    const ray=new THREE.Raycaster();const solids=[];scene.traverse(o=>{if(o.isMesh&&!o.material.transparent&&!o.userData.art)solids.push(o);});
+    const ray=new THREE.Raycaster();const solids=[];scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.material.transparent&&!o.userData.art)solids.push(o);});
     // art lighting after the usual rule: track heads on the ceiling, aimed about 30 degrees from vertical, warm white (about 3000K),
     // even edge to edge with little spill; one head for squarish prints, two for wide ones
     const T30=Math.tan(30*Math.PI/180),up=new THREE.Vector3(0,1,0);
     ROOMS.heads=(ROOMS.extraHeads||[]).slice();
+    // every spotlight hangs from a black track along the wall. On a flat ceiling the track is fixed to it; under a vault or a roof it hangs on rods.
+    const rigP=[],rigC=[],rig=(g,m,col)=>{const q=g.index?g.toNonIndexed():g,p=q.attributes.position,v=new THREE.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m);rigP.push(v.x,v.y,v.z);rigC.push(col[0],col[1],col[2]);}};
+    const BLK=[.006,.006,.006],dn=new THREE.Vector3(),roof=q=>{ray.set(q,up);ray.far=30;const h=ray.intersectObjects(solids,false)[0];return h?h.point.y:null;};
+    const railFor=(w,at,side,reach,ceil)=>{at.y=w.center.y+.9;const end=s=>{const l=reach+.55;ray.set(at,dn.copy(side).multiplyScalar(s));ray.far=l+.1;const h=ray.intersectObjects(solids,false)[0];return s*(h?Math.max(.05,h.distance-.1):l);};
+      const a=end(-1),b=end(1),ys=[];for(let i=0;i<=10;i++){const y=roof(at.clone().addScaledVector(side,a+(b-a)*i/10));if(y!=null)ys.push(y);}
+      const low=ys.length?Math.min(...ys):ceil,y=Math.min(low,w.center.y+3.1)-.014,ry=Math.atan2(-side.z,side.x),m=new THREE.Matrix4().makeRotationY(ry),mid=at.clone().addScaledVector(side,(a+b)/2);m.setPosition(mid.x,y,mid.z);rig(new THREE.BoxGeometry(b-a,.028,.036),m,BLK);
+      const rods=[];[a+.12,b-.12].forEach(d=>{const q=at.clone().addScaledVector(side,d),top=roof(q);if(top!=null&&top-y>.03){const l=top-y;rig(new THREE.CylinderGeometry(.006,.006,l,6),new THREE.Matrix4().makeTranslation(q.x,y+l/2,q.z),BLK);rig(new THREE.CylinderGeometry(.03,.03,.014,12),new THREE.Matrix4().makeTranslation(q.x,top-.006,q.z),BLK);rods.push(+l.toFixed(2));}});
+      (ROOMS.rails=ROOMS.rails||[]).push({t:w.title,y:+y.toFixed(2),len:+(b-a).toFixed(2),roof:ys.length,rods});return {y};};
     works.forEach(w=>{const c=w.center,n=w.normal;const side=new THREE.Vector3().crossVectors(up,n).normalize();
       const probe=c.clone().addScaledVector(n,1.0);ray.set(probe,up);ray.far=8;const hit=ray.intersectObjects(solids,false)[0];
       const ceil=hit?hit.point.y:c.y+2.2;const fy=Math.min(ceil-.12,c.y+2.6);const out=Math.max(.6,(fy-c.y)*T30*(w.FH>1.8?1.75:1));
       const heads=w.FW>2.6?[-w.FW*.33,0,w.FW*.33]:(w.FW/w.FH>1.3)?[-w.FW/4,w.FW/4]:[0];
+      const rail=w.noHead?null:railFor(w,c.clone().addScaledVector(n,out),side,heads[heads.length-1],ceil);
       heads.forEach(dx=>{const tgtP=c.clone().addScaledVector(side,dx);
         const lp=tgtP.clone().addScaledVector(n,out);lp.y=fy;ROOMS.heads.push({p:lp.toArray(),t:tgtP.toArray(),hw:w.FW/2/heads.length,hh:w.FH/2,k:heads.length});if(w.noHead)return;
 
-        const f=new THREE.Group();const body=new THREE.Mesh(new THREE.CylinderGeometry(.04,.05,.15,16),can);body.rotation.x=Math.PI/2;f.add(body);
-        const lens=new THREE.Mesh(new THREE.CircleGeometry(.036,16),new THREE.MeshBasicMaterial({color:0xfff6e6}));lens.position.z=.076;f.add(lens);
-        f.position.copy(lp);f.lookAt(tgtP);scene.add(f);
-        const sl=Math.max(.02,ceil-fy);const stem=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,sl,6),can);stem.position.set(lp.x,fy+sl/2,lp.z);scene.add(stem);
-        const plate=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.012,12),can);plate.position.set(lp.x,ceil-.006,lp.z);scene.add(plate);});});
+        const y=rail.y-.17,f=new THREE.Group();const body=new THREE.Mesh(new THREE.CylinderGeometry(.04,.05,.15,16),can);body.rotation.x=Math.PI/2;f.add(body);
+        f.position.set(lp.x,y,lp.z);f.lookAt(tgtP);scene.add(f);f.updateMatrixWorld(true);
+        rig(new THREE.CircleGeometry(.036,16),new THREE.Matrix4().makeTranslation(0,0,.076).premultiply(f.matrixWorld),[1,.93,.8]);
+        const sl=.13;const stem=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,sl,8),can);stem.position.set(lp.x,y+.03+sl/2,lp.z);scene.add(stem);
+        const plate=new THREE.Mesh(new THREE.CylinderGeometry(.024,.024,.03,12),can);plate.position.set(lp.x,rail.y-.03,lp.z);scene.add(plate);});});
+    if(rigP.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(rigP,3));g.setAttribute('color',new THREE.Float32BufferAttribute(rigC,3));const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));m.raycast=()=>{};m.frustumCulled=false;scene.add(m);}
   }
   // ---- realism: bounce light and soft reflections from the room itself (baked once, so it stays fast) ----
   const REAL=(()=>{try{const q=new URLSearchParams(location.search).get('real');if(q!=null)return q!=='0';}catch(e){}return cfg.real!==false;})();
@@ -485,7 +499,7 @@ function run(cfg){
   stage.addEventListener('pointercancel',e=>endPointer(e,false));
   function tap(x,y){
     const r=renderer.domElement.getBoundingClientRect();ndc.set(((x-r.left)/r.width)*2-1,-((y-r.top)/r.height)*2+1);ray.setFromCamera(ndc,camera);
-    const hit=ray.intersectObjects(scene.children,true).filter(h=>h.object.visible&&h.object.material&&!h.object.material.transparent)[0];if(!hit)return;
+    const hit=ray.intersectObjects(scene.children,true).filter(h=>(h.object.visible||h.object.userData.proxy)&&h.object.material&&!h.object.material.transparent)[0];if(!hit)return;
     const art=hit.object.userData.art;if(art){const i=works.findIndex(w=>w.g===art);if(i>=0){viewWork(i);return;}}
     if(hit.object.userData.act){hit.object.userData.act();return;}
     if(hit.object.name==='floor'){unfocus();move(new THREE.Vector3(hit.point.x,EYE,hit.point.z),null,'room');hint.classList.add('gone');}
@@ -504,7 +518,8 @@ function run(cfg){
   // a guided walk along given points, eyes and all (the stairs)
   ROOMS.travel=(pts,dur,at,done)=>{unfocus();shot=null;pts=[cur.pos.clone(),...pts];const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));trip={pts,cum,len:cum[cum.length-1],t:0,dur,at,done};};
   moving=()=>!!(shot||trip);
-  let last=performance.now(),wasMoving=false,coarse=0,skipped=0;const pace=[],seen={},sharp=renderer.getPixelRatio();
+  let last=performance.now(),wasMoving=false,coarse=0,skipped=0,was=0,settled=false; // a slower machine gets fewer pixels while moving, but only where that helps
+  const pace=[],seen={},sharp=renderer.getPixelRatio();
   function frame(now){
     const gap=now-last,dt=Math.min(.05,gap/1000);last=now;
     if(wheelAcc){const step=wheelAcc*.0022;nudge(-step,0);wheelAcc*=.0;}
@@ -521,10 +536,10 @@ function run(cfg){
     camera.position.copy(cur.pos);camera.rotation.set(cur.pitch,cur.yaw,0);
     if(cfg.lazy&&started)lazyTick(now);if(room.tick)room.tick(dt,camera);
     requestAnimationFrame(frame);
-    const mv=moving();if(mv!==wasMoving){wasMoving=mv;if(mv)pace.length=0;else if(pace.length>40){const m=pace.slice().sort((a,b)=>a-b)[Math.floor(pace.length*.6)];coarse=Math.max(0,Math.min(2,coarse+(m>21?1:m<17.2&&coarse?-1:0)));if(window.LIGHT)LIGHT.slow=coarse;}
+    const mv=moving();if(mv!==wasMoving){wasMoving=mv;if(mv)pace.length=0;else if(pace.length>40){const m=pace.slice().sort((a,b)=>a-b)[Math.floor(pace.length*.6)];if(m>21&&!settled){if(coarse&&m>was*.88){coarse=0;settled=true;}else if(coarse<2){was=m;coarse++;}}}
       const r=mv?Math.max(1,sharp-coarse*.4):sharp;if(r!==renderer.getPixelRatio()){renderer.setPixelRatio(r);seen.x=NaN;}}
     if(mv)pace.push(gap);
-    const c=camera.position,o=camera.rotation;if(c.x===seen.x&&c.y===seen.y&&c.z===seen.z&&o.x===seen.p&&o.y===seen.r&&++skipped<8&&!window.__always)return;
+    const c=camera.position,o=camera.rotation;if(c.x===seen.x&&c.y===seen.y&&c.z===seen.z&&o.x===seen.p&&o.y===seen.r&&++skipped<14&&!window.__always)return;
     seen.x=c.x;seen.y=c.y;seen.z=c.z;seen.p=o.x;seen.r=o.y;skipped=0;if(ROOMS.before)ROOMS.before(camera);renderer.render(scene,camera);
   }
   function start(){started=true;if(cfg.stillShadows&&renderer.shadowMap.enabled){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;}if(ROOMS.onStart)ROOMS.onStart();warmAll();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}

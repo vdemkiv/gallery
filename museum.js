@@ -86,7 +86,7 @@ TOD.start=function(THREE,scene,level){if(window.__dump)return;const C=(r,g,b)=>n
     const w=mix(W,gold,s.dusk*.48).lerp(night,s.night).multiplyScalar(.012+.988*s.sky),c=mix(W,C(1,.84,.68),q).multiplyScalar((.075-.025*s.deep)*q+r),p=mix(W,lamp,.2+.8*q).multiplyScalar(TOD.lampsBy(q));
     U.kW.value.set(w.r,w.g,w.b);U.kC.value.set(c.r,c.g,c.b);U.kP.value.set(p.r,p.g,p.b);
     window.LIGHT.glass.forEach(m=>{m.opacity=.035;m.color.setRGB(.75-.53*s.night,.79-.61*s.night,.82-.69*s.night);});
-    M.forEach(o=>{const m=o.m;if(o.k==='shade')m.opacity=o.o0*(o.night?s.night:1-s.night);else m.color.copy(o.c0).multiply(mix(W,C(...o.dark),1-s.sky));});};
+    M.forEach(o=>{const m=o.m;if(o.k==='shade')m.opacity=o.o0*(o.night?s.night:1-s.night);else m.color.copy(o.c0).multiply(mix(W,C(...o.dark),1-s.sky));});if(window.LIGHT.mix)window.LIGHT.mix();};
   TOD.lampsBy=q=>.60+.16*q;
   TOD.apply(TOD.state());TOD.follow=TOD.apply;
   // with the page left open, the light moves on with the clock
