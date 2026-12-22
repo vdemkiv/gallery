@@ -69,8 +69,6 @@ const maple=()=>K.mat({tile:2.4,px:2048,rough:.42,draw:(g,w,h)=>{const r=K.rnd,r
 const oak=()=>K.mat({tile:1.6,rough:.55,draw:(g,w,h)=>{const r=K.rnd,n=18,bh=h/n;for(let i=0;i<n;i++){let x=-r(0,w*.4);while(x<w){const L=r(w*.25,w*.7);g.fillStyle=`hsl(${r(31,35)},${r(32,38)}%,${r(62,67)}%)`;g.fillRect(x,i*bh,L,bh+1);
       for(let k=0;k<12;k++){g.globalAlpha=r(.04,.12);g.strokeStyle='#6b4a28';g.lineWidth=r(.5,1.6);const y=i*bh+r(1,bh-1);g.beginPath();g.moveTo(x,y);g.lineTo(x+L,y+r(-2,2));g.stroke();}
       g.globalAlpha=.3;g.fillStyle='#5d4226';g.fillRect(x,i*bh,1.5,bh);g.globalAlpha=1;x+=L;}g.globalAlpha=.22;g.fillStyle='#5d4226';g.fillRect(0,i*bh,w,1.2);g.globalAlpha=1;}K.noise(g,w,h,6);}});
-const granite=()=>K.mat({tile:4.8,rough:.4,draw:(g,w,h)=>{const n=8,bh=h/n;for(let i=0;i<n;i++){g.fillStyle=i%2?'#77736d':'#5f5c57';g.fillRect(0,i*bh,w,bh);}K.blots(g,w,h,140,['#8a867f','#4f4c48'],4,26,.10);
-  g.strokeStyle='rgba(20,18,16,.5)';g.lineWidth=2;for(let i=0;i<n;i++){g.beginPath();g.moveTo(0,i*bh);g.lineTo(w,i*bh);g.stroke();for(let k=0;k<4;k++){const x=(k+(i%2)*.5)*w/4;g.beginPath();g.moveTo(x,i*bh);g.lineTo(x,(i+1)*bh);g.stroke();}}K.noise(g,w,h,12);}});
 const paint=()=>{const m=K.mat({tile:3,rough:.95,draw:(g,w,h)=>{g.fillStyle='#efede8';g.fillRect(0,0,w,h);K.blots(g,w,h,30,['#f3f1ed','#e9e6e1'],80,260,.14);K.noise(g,w,h,4);}});m.userData.keep=true;return m;};
 
 /* the city through the glass: the photograph is placed at infinity and looked up by direction, so it shifts as a real view does */
@@ -105,14 +103,14 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     cell('B',0,14,zB0,zB1,{N:[D(5.2)],E:[D(13)]}),cell('D',14.6,28.6,zB0,zB1,{N:[D(16)],W:[D(13)],E:[D(13)]}),cell('E',29.2,42,zB0,zB1,{N:[D(37.1)],W:[D(13)]})];
   // the atrium of the older building, reached through gallery B
   if(cfg.atrium){cells.find(c=>c.id==='B').walls.S={t,open:[D(7)]};
-    cells.push({id:'H',x0:0,x1:14,z0:17.6,z1:31.6,h:7.2,wall,floor:granite(),ceil:false,aoWall:.12,aoFloor:.2,walls:{N:{t,open:[D(7)]},S:{t},W:{t},E:{t}},dress:atrium});}
+    cells.push({id:'H',x0:0,x1:14,z0:17.6,z1:31.6,h:7.2,wall,floor,ceil:false,aoWall:.12,aoFloor:.2,walls:{N:{t,open:[D(7)]},S:{t},W:{t},E:{t}},dress:atrium});}
 
   // shadow gap: the thin black line where every wall meets the floor (and the ceiling)
   function trim(ctx,c){['N','S','W','E'].forEach(s=>{const w=(c.walls||{})[s]||{};if(w.none)return;const ns=s==='N'||s==='S';const a0=ns?c.x0:c.z0,a1=ns?c.x1:c.z1;let a=a0;const runs=[];
       (w.open||[]).slice().sort((p,q)=>p.at-q.at).forEach(o=>{runs.push([a,o.at-o.w/2]);a=o.at+o.w/2;});runs.push([a,a1]);
       const pos=s==='N'?c.z0+.006:s==='S'?c.z1-.006:s==='W'?c.x0+.006:c.x1-.006;
       runs.forEach(([p,q])=>{const len=q-p,m=(p+q)/2;ns?box(len,.03,.012,dark,m,.016,pos,{nocast:1}):box(.012,.03,len,dark,pos,.016,m,{nocast:1});});
-      const hh=c.id==='CG'?CH:H,len=a1-a0,m=(a0+a1)/2;ns?box(len,.022,.012,dark,m,hh-.02,pos,{nocast:1}):box(.012,.022,len,dark,pos,hh-.02,m,{nocast:1});});}
+      const hh=c.id==='CG'?CH:c.id==='H'?c.h:H,len=a1-a0,m=(a0+a1)/2;ns?box(len,.022,.012,dark,m,hh-.02,pos,{nocast:1}):box(.012,.022,len,dark,pos,hh-.02,m,{nocast:1});});}
   function gallery(ctx,c){trim(ctx,c);cfg.ceiling==='open'?openCeiling(c):flat?slotCeiling(c):vault(c);}
 
   // the atrium: a round, banded drum rising to a skylight, with a steel bridge across it
@@ -127,10 +125,8 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     // an outer shell, so no daylight slips in at the corners
     [[cx,c.z1+.45,15.4,.3],[c.x0-.45,cz,.3,14.6],[c.x1+.45,cz,.3,14.6]].forEach(([x,z,w,d])=>box(w,h+.6,d,dark,x,h/2,z));box(14.6,.3,.3,dark,cx,h+.18,c.z0-.1);
     box(R0*2,.14,1.5,steel,cx,h+2.5,cz,{nocast:1});[-.72,.72].forEach(z=>{box(R0*2,.04,.04,steel,cx,h+3.55,cz+z,{nocast:1});for(let k=-3;k<=3;k++)box(.03,1,.03,steel,cx+k*1.15,h+3.05,cz+z,{nocast:1});});
-    // bands of dark and light granite at the foot of the walls
-    [.16,.48].forEach((y,i)=>[[cx,c.z1-.012,14,.02],[c.x0+.012,cz,.02,14],[c.x1-.012,cz,.02,14]].forEach(([x,z,w,d])=>box(w,.16,d,i?stoneM:dark,x,y-.08,z,{nocast:1})));
+    trim(ctx,c);
     const l=new THREE.PointLight(0xf6f7f6,1.6,17,2);l.position.set(cx,h+1.2,cz);scene.add(l);}
-  const stoneM=new THREE.MeshStandardMaterial({color:0x5b5853,roughness:.5});
   // the top floor: the ceiling left open to its steel, all painted one dark warm grey
   function openCeiling(c){const g=new THREE.MeshStandardMaterial({color:0x6a6762,roughness:.95}),d=new THREE.MeshStandardMaterial({color:0x57544f,roughness:.9});const W=c.x1-c.x0,Dz=c.z1-c.z0,cx=(c.x0+c.x1)/2,cz=(c.z0+c.z1)/2;
     const p=K.uvPlane(W,Dz,g,0,0);p.rotation.x=Math.PI/2;p.position.set(cx,HV-.02,cz);p.castShadow=true;scene.add(p);
@@ -354,7 +350,11 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
     if(near){R.go(V(...s0[0]),V(...s0[1]));setTimeout(climb,1500);}else fade(()=>{R.jump(s0[0],s0[1]);setTimeout(climb,700);});}
   const V3=a=>V(...a);
   function visit(id){const s=id==='hall'?HALL:STAND[id];const p=R.info().pos;if(Math.hypot(p.x-s[0][0],p.z-s[0][2])<13)R.go(V3(s[0]),V3(s[1]));else fade(()=>R.jump(s[0],s[1]));}
-  function ready(o){ui=o;
+  // left and right on the caption follow the wall: to the neighbouring print, round the corner, and on around the room
+  function neighbours(){const W=R.works,by={};W.forEach((w,i)=>{const x=w.center.x+w.normal.x*.5,z=w.center.z+w.normal.z*.5,c=cells.find(c=>x>c.x0&&x<c.x1&&z>c.z0&&z<c.z1);if(!c)return;
+      const n=w.normal,side=n.z>.5?0:n.x<-.5?1:n.z<-.5?2:3,p=w.center;(by[c.id]=by[c.id]||[]).push({i,side,row:-Math.round(p.y*5),along:[p.x,p.z,-p.x,-p.z][side]});});
+    Object.values(by).forEach(l=>{l.sort((a,b)=>a.side-b.side||a.row-b.row||a.along-b.along);l.forEach((o,k)=>{const q=l[(k+1)%l.length],far=l.length<2||W[o.i].center.distanceTo(W[q.i].center)>14;W[o.i].right=far?-1:q.i;W[q.i].left=far?-1:o.i;});});}
+  function ready(o){ui=o;neighbours();
     const css=document.createElement('style');css.textContent=`
 .mu-dir{position:fixed;inset:0;display:grid;justify-items:end;align-items:start;background:rgba(20,17,14,.35);z-index:5}
 .mu-sheet{box-sizing:border-box;width:min(680px,100%);max-height:100%;overflow:auto;background:rgba(29,26,23,.94);border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-bottom-left-radius:14px;padding:calc(env(safe-area-inset-top,0px) + 18px) max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) 24px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}

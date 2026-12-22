@@ -47,7 +47,7 @@ function run(cfg){
   const top=el('div','rm-top',`<div class="rm-mark"><div class="rm-links"><a class="rm-back" href="https://volodymyrdemkiv.com">‹ <span class="rm-long">volodymyrdemkiv.com</span><span class="rm-short">Main site</span></a>${cfg.back?`<a class="rm-back" href="${cfg.back}">${cfg.backLabel||'All rooms'}</a>`:''}</div><h1>${cfg.title}</h1><p>${cfg.subtitle||''}</p></div><div class="rm-views"></div>`);root.appendChild(top);
   const views=top.querySelector('.rm-views');
   const hint=el('div','rm-hint',cfg.hint||'Drag to look around · tap a print to step closer · scroll or pinch to move');root.appendChild(hint);
-  const card=el('div','rm-card',`<button class="nav" type="button" aria-label="Previous print">‹</button><div class="txt"><h2></h2><p class="meta"></p><p class="inq">Available · inquire</p></div><button class="nav" type="button" aria-label="Next print">›</button>`);card.hidden=true;root.appendChild(card);
+  const card=el('div','rm-card',`<button class="nav" type="button" aria-label="Print to the left">‹</button><div class="txt"><h2></h2><p class="meta"></p><p class="inq">Available · inquire</p></div><button class="nav" type="button" aria-label="Print to the right">›</button>`);card.hidden=true;root.appendChild(card);
   const loading=el('div','rm-loading','<p>Entering the room</p>');root.appendChild(loading);
 
   let renderer;
@@ -217,9 +217,13 @@ function run(cfg){
   const small=Math.min(screen.width,screen.height)<600;const NEAR=small?14:26,FAR=small?20:34;
   const sizeOf=(w,t)=>/[?&]format=\d+w/.test(w.file)?w.file.replace(/format=\d+w/,'format='+(t>1?(small?1500:2500):(small?750:1000))+'w'):w.file;
   const lazyMgr=new THREE.LoadingManager(),lazyLoader=new THREE.TextureLoader(lazyMgr);let busy=0;
-  function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;w.img.material.needsUpdate=true;if(old&&old!==t)old.dispose();w.tier=tier;
+  function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;w.img.material.needsUpdate=true;if(old&&old!==t&&old!==w.low)old.dispose();w.tier=tier;
     const c=new THREE.Color(cfg.printTint||0xdcd8d0);w.img.material.color.copy(c);}
-  function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
+  // a small copy of every print on the floor is loaded at the start and kept, so no frame is ever empty, however far away
+  const lowUrl=w=>w.file.replace(/([?&]format=)\d+w/,(m,q)=>q+'500w');let lows=0;
+  function fetchLow(w,cb){w.lowing=true;lows++;lazyLoader.load(lowUrl(w),t=>{lows--;w.lowing=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;w.low=t;
+      if(!w.img.material.map){const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.02)){w.a=a;w.fit(a);}put(w,t,0);}if(cb)cb();},undefined,()=>{lows--;w.lowing=false;w.lowFail=(w.lowFail||0)+1;w.lowRetry=performance.now()+2500*w.lowFail;if(cb)cb();});}
+  function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.low&&lowUrl(w)===u){put(w,w.low,tier);if(cb)cb();return;}if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
     busy++;w.want=tier;lazyLoader.load(u,t=>{busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
       const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
   let lazyT=0;
@@ -227,10 +231,11 @@ function run(cfg){
     if(focused>=0){const w=works[focused];if(w.tier<2&&!w.want&&!(w.retry>now)&&cur.pos.distanceTo(tgt.pos)<1.2)fetchPrint(w,2);}
     const L=works.map((w,i)=>({w,i,d:w.center.distanceTo(p)}));
     L.forEach(({w,i,d})=>{if(w.want)return;
-      if(w.tier&&d>FAR&&i!==focused){const m=w.img.material;if(m.map){m.map.dispose();m.map=null;m.color.set(0x8f8c86);m.needsUpdate=true;}w.tier=0;}
+      if(w.tier&&d>FAR&&i!==focused){const m=w.img.material;if(w.low&&m.map!==w.low)put(w,w.low,0);w.tier=0;}
       else if(w.tier===2&&i!==focused&&d>6&&sizeOf(w,1)!==sizeOf(w,2))w.tier=2.5;});
     // give the sharp copy back once you have walked away
     L.filter(o=>o.w.tier===2.5&&!o.w.want).slice(0,1).forEach(({w})=>{w.tier=3;fetchPrint(w,1);});
+    if(lows<6)L.filter(({w})=>!w.low&&!w.lowing&&!(w.lowRetry>now)).sort((a,b)=>a.d-b.d).slice(0,6-lows).forEach(({w})=>fetchLow(w));
     if(busy>=4)return;L.filter(o=>!o.w.tier&&!o.w.want&&o.d<NEAR&&!(o.w.retry>now)).sort((a,b)=>a.d-b.d).slice(0,4-busy).forEach(o=>fetchPrint(o.w,1));}
   const works=[];let pending=0,started=false;
   function done(){if(--pending<=0&&!started)start();}
@@ -328,6 +333,8 @@ function run(cfg){
   if(REAL&&ROOMS.realism)ROOMS.realism(ctx,room,cfg);
   if(cfg.lazy){const c0=room.start.pos,first=works.map(w=>({w,d:w.center.distanceTo(c0)})).filter(o=>room.startSeries?o.w.series===room.startSeries&&o.d<16:o.d<12).sort((a,b)=>a.d-b.d).slice(0,small?5:9);
     first.forEach(o=>{pending++;fetchPrint(o.w,1,done);});
+    // the room opens once the small copies are up (or after a few seconds on a slow line; the rest then follow by themselves)
+    {pending++;let left=works.length,open=false;const go=()=>{if(!open){open=true;done();}};works.forEach(w=>fetchLow(w,()=>{if(--left<=0)go();}));setTimeout(go,6000);}
     pending++;let once=false;const views0=()=>{if(!once){once=true;done();}};THREE.DefaultLoadingManager.onLoad=views0;THREE.DefaultLoadingManager.onError=views0;}
   // returns {bounds:{x0,x1,z0,z1}, eye, start:{pos,look}, views:[{label,pos,look}]}
   const EYE=room.eye||1.6;
@@ -365,16 +372,18 @@ function run(cfg){
     const dist=Math.max(.9,(w.size*1.1)/Math.tan(Math.min(vf,hf)));
     goPose(w.center.clone().addScaledVector(w.normal,dist),w.center,true);
     card.querySelector('h2').textContent=w.title;card.querySelector('.meta').innerHTML=w.meta;card.hidden=false;hint.classList.add('gone');
+    [[prevB,w.left],[nextB,w.right]].forEach(([b,k])=>{b.disabled=k===-1;b.style.opacity=k===-1?.25:'';});
   }
   function unfocus(){focused=-1;card.hidden=true;}
   const [prevB,nextB]=card.querySelectorAll('.nav');
-  const stepWork=d=>{let i=focused;const s=works[i].series;do{i=(i+d+works.length)%works.length;}while(works[i].series!==s);viewWork(i);};
+  const stepWork=d=>{let i=focused;const near=works[i][d>0?'right':'left'];if(near===-1)return;if(near!=null)return viewWork(near); // the arrows follow the wall
+    const s=works[i].series;do{i=(i+d+works.length)%works.length;}while(works[i].series!==s);viewWork(i);};
   prevB.onclick=()=>stepWork(-1);nextB.onclick=()=>stepWork(1);
   if(works.length<2){prevB.hidden=true;nextB.hidden=true;}
   (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);};views.appendChild(b);});
 
   ROOMS.jump=(p,l)=>{route=[];tgt.pos.set(p[0],EYE,p[2]);cur.pos.copy(tgt.pos);const a=yawPitchTo(cur.pos,new THREE.Vector3(...l));cur.yaw=tgt.yaw=a.yaw;cur.pitch=tgt.pitch=a.pitch;unfocus();hint.classList.add('gone');};
-  ROOMS.camera=camera;ROOMS.works=works;ROOMS.renderer=renderer;ROOMS.scene=scene;ROOMS.unfocus=unfocus;ROOMS.info=()=>({pos:cur.pos,focused,busy,loaded:works.filter(w=>w.tier).length});
+  ROOMS.camera=camera;ROOMS.works=works;ROOMS.renderer=renderer;ROOMS.scene=scene;ROOMS.unfocus=unfocus;ROOMS.info=()=>({pos:cur.pos,focused,busy,loaded:works.filter(w=>w.tier).length,shown:works.filter(w=>w.img.material.map).length});
   ROOMS.go=(pos,look)=>{unfocus();goPose(pos,look,true);};if(room.ready)room.ready({top,views,root,hint,stage});
   function forward(){return new THREE.Vector3(-Math.sin(tgt.yaw),0,-Math.cos(tgt.yaw));}
   function nudge(f,s){route=[];const fw=forward(),sd=new THREE.Vector3(-fw.z,0,fw.x);const dx=fw.x*f+sd.x*s,dz=fw.z*f+sd.z*s;const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.25));for(let i=0;i<n;i++)tryMove(tgt.pos,dx/n,dz/n);tgt.pos.y=EYE;posRate=3.2;}
