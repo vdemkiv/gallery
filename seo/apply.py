@@ -159,7 +159,8 @@ def room_page(fname, text, cfg, info, all_rooms):
     digital = info.get("medium") == "Digital work"
     title = "%s — 3D Gallery Room | Volodymyr Demkiv" % series
     desc = info["description"]
-    image = absolute(info["image"])
+    # share the full-size first photograph of the series; the card pictures in img/ are small
+    image = absolute(works[0]["f"] if works and works[0]["f"].startswith("http") else info["image"])
     image_alt = "%s, %s by Volodymyr Demkiv" % (series, "colour digital work" if digital else "black and white photograph")
 
     artworks = []
@@ -251,7 +252,7 @@ def room_page(fname, text, cfg, info, all_rooms):
         "<p>%s</p>" % esc(info["text"]),
         "<p>%s</p>" % note,
         *(["<h2>Statement</h2>"] + ["<p>%s</p>" % esc(p) for p in info.get("statement", [])] if info.get("statement") else []),
-        "<h2>Works in this room</h2>",
+        "<h2>Works in this series</h2>",
         "<ol>%s</ol>" % "".join(items),
         "<h2>More</h2>",
         '<ul><li><a href="%s">%s on volodymyrdemkiv.com</a></li>' % (esc(series_url), esc(series)),
