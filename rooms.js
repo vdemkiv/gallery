@@ -492,9 +492,9 @@ function run(cfg){
   // a guided walk along given points, eyes and all (the stairs)
   ROOMS.travel=(pts,dur,at,done)=>{unfocus();shot=null;pts=[cur.pos.clone(),...pts];const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));trip={pts,cum,len:cum[cum.length-1],t:0,dur,at,done};};
   moving=()=>!!(shot||trip);
-  let last=performance.now();
+  let last=performance.now(),wasMoving=false,coarse=0,skipped=0;const pace=[],seen={},sharp=renderer.getPixelRatio();
   function frame(now){
-    const dt=Math.min(.05,(now-last)/1000);last=now;
+    const gap=now-last,dt=Math.min(.05,gap/1000);last=now;
     if(wheelAcc){const step=wheelAcc*.0022;nudge(-step,0);wheelAcc*=.0;}
     const sp=1.4*dt;let f=0,s=0;
     if(keys['w']||(focused<0&&keys['arrowup']))f+=sp;if(keys['s']||(focused<0&&keys['arrowdown']))f-=sp;if(keys['a'])s-=sp;if(keys['d'])s+=sp;
@@ -508,7 +508,12 @@ function run(cfg){
     if(dt>0){vel.pos.subVectors(cur.pos,b0).divideScalar(dt);vel.yaw=(cur.yaw-by)/dt;vel.pitch=(cur.pitch-bp)/dt;}
     camera.position.copy(cur.pos);camera.rotation.set(cur.pitch,cur.yaw,0);
     if(cfg.lazy&&started)lazyTick(now);if(room.tick)room.tick(dt,camera);
-    renderer.render(scene,camera);requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
+    const mv=moving();if(mv!==wasMoving){wasMoving=mv;if(mv)pace.length=0;else if(pace.length>40){const m=pace.slice().sort((a,b)=>a-b)[Math.floor(pace.length*.6)];coarse=Math.max(0,Math.min(2,coarse+(m>21?1:m<17.2&&coarse?-1:0)));}
+      const r=mv?Math.max(1,sharp-coarse*.4):sharp;if(r!==renderer.getPixelRatio()){renderer.setPixelRatio(r);seen.x=NaN;}}
+    if(mv)pace.push(gap);
+    const c=camera.position,o=camera.rotation;if(c.x===seen.x&&c.y===seen.y&&c.z===seen.z&&o.x===seen.p&&o.y===seen.r&&++skipped<8&&!window.__always)return;
+    seen.x=c.x;seen.y=c.y;seen.z=c.z;seen.p=o.x;seen.r=o.y;skipped=0;renderer.render(scene,camera);
   }
   function start(){started=true;if(cfg.stillShadows&&renderer.shadowMap.enabled){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;}if(ROOMS.onStart)ROOMS.onStart();warmAll();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}
   if(pending===0)start();

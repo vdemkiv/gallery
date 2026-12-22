@@ -6,7 +6,7 @@
 (function(){
 const K=window.KIT,R=window.ROOMS;
 function dims(a,L){return a>=1?[L,Math.round(L/a)]:[Math.round(L*a),L];}
-function sized(w,L){const [pw,ph]=dims(w.a,L||60);return Object.assign({},w,{size:{w:pw,h:ph,mat:5,mould:1.25}});}
+function sized(w,L){const [pw,ph]=dims(w.a,L||60);return Object.assign({},w,{size:{w:pw,h:ph,mat:L>80?8:5,mould:L>80?2:1.25}});}
 /* one row, always large (60 in on the long side); a series longer than its walls hangs its first prints in site order */
 function hangAll(S,plan,works,Y){Y=Y||1.72;const raw=works.map(w=>w.asIs?w:Object.assign({},w,{size:null}));
   const segsOf=(cell,side)=>{const c=S.cells[cell];if(!c)return [];const wl=(c.walls||{})[side]||{};if(wl.none)return [];
@@ -290,11 +290,12 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   const F=window.FLOORS,tag=k=>F.series[k].works.map(w=>Object.assign({s:k},w));
   const used={};
   // the next print of a series, in site order
-  const take=k=>{const i=used[k]||0;used[k]=i+1;return tag(k)[i];};
+  const kept={};Object.values(cfg.rooms).forEach(r=>(r.slots||[]).forEach(q=>{if(q[4]!=null)(kept[r.s]=kept[r.s]||[]).push(q[4]);}));
+  const take=(k,n)=>{if(n!=null)return tag(k)[n];let i=used[k]||0;while((kept[k]||[]).includes(i))i++;used[k]=i+1;return tag(k)[i];};
   Object.entries(cfg.rooms).forEach(([id,r])=>{const c=S.cells[id];
     if(r.grid){const fw=(16+2*1.4+1.2)*IN,fh=(12+2*1.4+1.2)*IN,G=4*IN,cz=(c.z0+c.z1)/2,cy=1.6;
       F.series[r.s].grid.forEach((w,i)=>{const q=Math.floor(i/3),k=i%3;S.hang(id,'W',cz-(k-1)*(fw+G),cy+(1-q)*(fh+G),Object.assign({s:r.s},w,{size:{w:16,h:12,mat:1.4,mould:.6}}),{noHead:q>0});});return;}
-    r.slots.forEach(([sd,at,y,L])=>{const w=take(r.s);if(w)S.hang(id,sd,at,y||1.62,w.size?w:sized(w,L||60),id==='H'?{noHead:true}:{});});});
+    r.slots.forEach(([sd,at,y,L,n])=>{const w=take(r.s,n);if(w)S.hang(id,sd,at,y||1.62,w.size?w:sized(w,L||60),id==='H'?{noHead:true}:{});});});
   // the corridor: along the gallery wall and on the thin wall of the stairs
   (cfg.corridor||[]).forEach(([sd,x,k])=>{if(sd==='T'&&![upS,up&&dnS].some(q=>q&&x>q[0]+1&&x<q[1]-1))return;const w=take(k);if(!w)return;const z=sized(w,48);
     if(sd==='S')S.hang('CG','S',x,1.62,z);

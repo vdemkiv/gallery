@@ -42,7 +42,7 @@
     "everglades": {
       "series": "/work/everglades",
       "description": "Black and white large-format film photographs of the Florida Everglades, hung in a virtual museum. Handmade silver gelatin prints.",
-      "text": "Everglades is a large-format film study of light, water and horizon lines across the River of Grass: sawgrass, cypress, lilies and reflections, made with long exposures. The prints hang in two white museum galleries on Level 3. Every print is a fiber-based silver gelatin print made by hand by the artist.",
+      "text": "Everglades is a large-format film study of light, water and horizon lines across the River of Grass: sawgrass, cypress, lilies and reflections, made with long exposures. The prints hang in a white museum gallery on Level 3. Every print is a fiber-based silver gelatin print made by hand by the artist.",
       "image": "img/everglades-01.jpg",
       "subject": "the Florida Everglades"
     },
@@ -56,7 +56,7 @@
     "fields": {
       "series": "/work/fields",
       "description": "Fields: black and white film photographs by Volodymyr Demkiv in a virtual museum, each one a handmade silver gelatin print.",
-      "text": "Fields is a series of black and white photographs made on film. The prints hang in two white museum galleries on Level 3, each a fiber-based silver gelatin print made by hand by the artist.",
+      "text": "Fields is a series of black and white photographs made on film. The prints hang in a white museum gallery on Level 3, each a fiber-based silver gelatin print made by hand by the artist.",
       "image": "img/fields-01.jpg",
       "subject": "fields"
     },
@@ -98,10 +98,10 @@
     },
     "following-footsteps": {
       "series": "/work/following-footsteps-of-ancestors",
-      "description": "Following the Footsteps of Ancestors: black and white film photographs by Volodymyr Demkiv, hung in a virtual museum as silver gelatin prints.",
-      "text": "Following the Footsteps of Ancestors is a series of black and white photographs made on film. The prints hang in two white museum galleries on Level 3, each a fiber-based silver gelatin print made by hand by the artist.",
+      "description": "Following the Footsteps of Ancestors: 35 black and white film photographs of Yosemite by Volodymyr Demkiv, hung large in a virtual museum.",
+      "text": "Following the Footsteps of Ancestors is a series of black and white photographs of Yosemite made on film. The 35 prints fill four galleries, a round skylit atrium and the corridor of Level 3, each a fiber-based silver gelatin print made by hand by the artist.",
       "image": "img/footsteps-01.jpg",
-      "subject": "a black and white landscape"
+      "subject": "a black and white landscape of Yosemite"
     },
     "berlin": {
       "series": "/work/berlin",
