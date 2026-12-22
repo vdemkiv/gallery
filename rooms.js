@@ -62,7 +62,9 @@ function run(cfg){
   const scene=new THREE.Scene();scene.background=new THREE.Color(cfg.bg||'#2a221b');
   const camera=new THREE.PerspectiveCamera(55,1,.05,cfg.far||400);camera.rotation.order='YXZ';
   const ANISO=renderer.capabilities.getMaxAnisotropy();
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const asksLess=matchMedia('(prefers-reduced-motion: reduce)').matches;let reduce=false;
+  try{reduce=asksLess&&localStorage.getItem('gallery-motion')==='off';}catch(e){}
+  ROOMS.motion={asksLess,get off(){return reduce;},set off(v){reduce=v;try{localStorage.setItem('gallery-motion',v?'off':'on');}catch(e){}}};
 
   // ---- texture helpers ----
   const rnd=(a,b)=>a+Math.random()*(b-a);

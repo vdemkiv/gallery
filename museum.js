@@ -342,7 +342,7 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
   function fade(fn){const v=document.querySelector('.rm-loading');v.style.transition='opacity .35s';v.querySelector('p').textContent='';v.classList.remove('done');setTimeout(()=>{fn();setTimeout(()=>v.classList.add('done'),120);},380);}
   // walk to the stair, climb it (or go down), and carry on into the next floor
   function takeStair(k){if(going||!FOOT[k])return;going=true;ui.hint.classList.add('gone');R.unfocus();const f=k==='up'?up:down,l=lv+(k==='up'?1:-1),url=pageOf(l)+'?at='+k,s0=FOOT[k];
-    const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,p=R.info().pos,near=Math.hypot(p.x-s0[0][0],p.z-s0[0][2])<18;
+    const calm=R.motion.off,p=R.info().pos,near=Math.hypot(p.x-s0[0][0],p.z-s0[0][2])<18;
     const y0=k==='up'?0:-RISE,mid=(NS/2)*RUN,pt=(q,y)=>V(at0(f,q),y0+y+1.6,ZS(at0(f,q)));
     const run=[pt(0,0),pt(mid,RISE/2),pt(mid+REST,RISE/2),pt(FLEN,RISE)];if(k==='down')run.reverse();
     const climb=()=>R.travel([V(...s0[0]),...run],calm?0:4.2,3.1,()=>leave(url,k==='down'));
@@ -383,7 +383,8 @@ function floorplan(ctx,cfg){const THREE=ctx.THREE,scene=ctx.scene;const V=(x,y,z
       const b=mk('button',null,t+l);b.type='button';b.hidden=true;b.onclick=()=>takeStair(k);sm.appendChild(b);ui.sm[k]=b;ui.box=sm;
       const c=mk('button',null,short);c.type='button';c.setAttribute('aria-label',t+l);c.onclick=()=>takeStair(k);(ui.nav=ui.nav||[]).push(c);});
     if(STM){const b=ui.st=mk('button',null,'Statement');b.type='button';b.hidden=true;b.onclick=()=>{R.go(V(2.6,1.6,7.0),V(0,1.5,7.0));STM.open();};o.views.appendChild(b);}
-    o.views.appendChild(btn);(ui.nav||[]).forEach(b=>o.views.appendChild(b));}
+    o.views.appendChild(btn);(ui.nav||[]).forEach(b=>o.views.appendChild(b));
+    if(R.motion.asksLess){const b=mk('button',null,''),t=()=>{b.textContent=R.motion.off?'Motion on':'Motion off';};b.type='button';t();b.onclick=()=>{R.motion.off=!R.motion.off;t();};o.views.appendChild(b);}}
   const h1=()=>document.querySelector('.rm-mark h1'),sub=()=>document.querySelector('.rm-mark p');
   let tk=0;
   function tick(dt,cam){tk+=dt;if(tk<.2&&here!==null)return;tk=0;const x=cam.position.x,z=cam.position.z;
