@@ -115,7 +115,7 @@ K.space=function(ctx,spec){
   }
   function hang(cellId,side,at,y,work,o){const c=cells[cellId],f=frame(c,side);
     const p=new THREE.Vector3(f.o[0]+f.u[0]*at+f.n[0]*.002,y,f.o[2]+f.u[2]*at+f.n[2]*.002);
-    return ctx.addWork(Object.assign({title:work.t,file:work.f,meta:work.m,pos:p,normal:new THREE.Vector3(...f.n)},work.size||{},o||{}));}
+    return ctx.addWork(Object.assign({title:work.t,file:work.f,meta:work.m,a:work.a,series:work.s,pos:p,normal:new THREE.Vector3(...f.n)},work.size||{},o||{}));}
   function wallPoint(cellId,side,at,y,d){const c=cells[cellId],f=frame(c,side);return new THREE.Vector3(f.o[0]+f.u[0]*at+f.n[0]*(d||0),y,f.o[2]+f.u[2]*at+f.n[2]*(d||0));}
   function areas(m){const A=spec.cells.map(c=>({x0:c.x0+(c.mx!=null?c.mx:m),x1:c.x1-(c.mx!=null?c.mx:m),z0:c.z0+(c.mz!=null?c.mz:m),z1:c.z1-(c.mz!=null?c.mz:m)}));
     // a walkable strip through every doorway that leads into another cell
@@ -249,10 +249,11 @@ window.ROOMS.realism=function(ctx,room,cfg){const THREE=T(),scene=ctx.scene,rend
   function bake(){probes.forEach(p=>bakeOne(p));
     // the probe is the floor-area-weighted mix of every room in the space
     const tot=probes.reduce((a,p)=>a+p.w,0);probe.sh.zero();probes.forEach(p=>{for(let j=0;j<9;j++)probe.sh.coefficients[j].addScaledVector(p.sh.coefficients[j],p.w/tot);});}
-  bake();
+  if(!cfg.lazy)bake();
   // bake again once the prints and the view outside have arrived, so they show in the reflections
   let last=0;const again=()=>{const t=performance.now();if(t-last<400)return;last=t;bake();};
   const prev=window.ROOMS.onStart;window.ROOMS.onStart=()=>{if(prev)prev();again();};
+  if(cfg.lazy){window.ROOMS.rebake=bake;return;} // the museum waits for its views and first prints, then bakes once
   const mgr=THREE.DefaultLoadingManager,prevLoad=mgr.onLoad;mgr.onLoad=function(){if(prevLoad)prevLoad.apply(this,arguments);setTimeout(again,60);};
   window.ROOMS.rebake=bake;
 };

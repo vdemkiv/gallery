@@ -44,7 +44,7 @@ function run(cfg){
   const st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
   const root=el('div','rm');document.body.appendChild(root);
   const stage=el('div');stage.id='stage';stage.setAttribute('aria-label',cfg.label||'Walkable 3D room');root.appendChild(stage);
-  const top=el('div','rm-top',`<div class="rm-mark"><div class="rm-links"><a class="rm-back" href="https://volodymyrdemkiv.com">‹ <span class="rm-long">volodymyrdemkiv.com</span><span class="rm-short">Main site</span></a>${cfg.back?`<a class="rm-back" href="${cfg.back}">All rooms</a>`:''}</div><h1>${cfg.title}</h1><p>${cfg.subtitle||''}</p></div><div class="rm-views"></div>`);root.appendChild(top);
+  const top=el('div','rm-top',`<div class="rm-mark"><div class="rm-links"><a class="rm-back" href="https://volodymyrdemkiv.com">‹ <span class="rm-long">volodymyrdemkiv.com</span><span class="rm-short">Main site</span></a>${cfg.back?`<a class="rm-back" href="${cfg.back}">${cfg.backLabel||'All rooms'}</a>`:''}</div><h1>${cfg.title}</h1><p>${cfg.subtitle||''}</p></div><div class="rm-views"></div>`);root.appendChild(top);
   const views=top.querySelector('.rm-views');
   const hint=el('div','rm-hint',cfg.hint||'Drag to look around · tap a print to step closer · scroll or pinch to move');root.appendChild(hint);
   const card=el('div','rm-card',`<button class="nav" type="button" aria-label="Previous print">‹</button><div class="txt"><h2></h2><p class="meta"></p><p class="inq">Available · inquire</p></div><button class="nav" type="button" aria-label="Next print">›</button>`);card.hidden=true;root.appendChild(card);
@@ -213,6 +213,25 @@ function run(cfg){
   FRAME.build=framed;
 
   const loader=new THREE.TextureLoader();
+  // ---- lazy prints (cfg.lazy): size 1 for the walls around you, size 2 for the print you stand in front of ----
+  const small=Math.min(screen.width,screen.height)<600;const NEAR=small?14:26,FAR=small?20:34;
+  const sizeOf=(w,t)=>/[?&]format=\d+w/.test(w.file)?w.file.replace(/format=\d+w/,'format='+(t>1?(small?1500:2500):(small?750:1000))+'w'):w.file;
+  const lazyMgr=new THREE.LoadingManager(),lazyLoader=new THREE.TextureLoader(lazyMgr);let busy=0;
+  function put(w,t,tier){const old=w.img.material.map;w.img.material.map=t;w.img.material.needsUpdate=true;if(old&&old!==t)old.dispose();w.tier=tier;
+    const c=new THREE.Color(cfg.printTint||0xdcd8d0);w.img.material.color.copy(c);}
+  function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
+    busy++;w.want=tier;lazyLoader.load(u,t=>{busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
+      const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
+  let lazyT=0;
+  function lazyTick(now){if(now-lazyT<250)return;lazyT=now;const p=camera.position;
+    if(focused>=0){const w=works[focused];if(w.tier<2&&!w.want&&!(w.retry>now)&&cur.pos.distanceTo(tgt.pos)<1.2)fetchPrint(w,2);}
+    const L=works.map((w,i)=>({w,i,d:w.center.distanceTo(p)}));
+    L.forEach(({w,i,d})=>{if(w.want)return;
+      if(w.tier&&d>FAR&&i!==focused){const m=w.img.material;if(m.map){m.map.dispose();m.map=null;m.color.set(0x8f8c86);m.needsUpdate=true;}w.tier=0;}
+      else if(w.tier===2&&i!==focused&&d>6&&sizeOf(w,1)!==sizeOf(w,2))w.tier=2.5;});
+    // give the sharp copy back once you have walked away
+    L.filter(o=>o.w.tier===2.5&&!o.w.want).slice(0,1).forEach(({w})=>{w.tier=3;fetchPrint(w,1);});
+    if(busy>=4)return;L.filter(o=>!o.w.tier&&!o.w.want&&o.d<NEAR&&!(o.w.retry>now)).sort((a,b)=>a.d-b.d).slice(0,4-busy).forEach(o=>fetchPrint(o.w,1));}
   const works=[];let pending=0,started=false;
   function done(){if(--pending<=0&&!started)start();}
   function addWork(o){
@@ -225,13 +244,15 @@ function run(cfg){
       img=new THREE.Mesh(new THREE.PlaneGeometry(FW,FH),new THREE.MeshBasicMaterial({color:cfg.printTint||0xdcd8d0}));img.position.z=D+.001;g.add(img);
     }else{f=framed(o);g=f.g;img=f.img;FW=f.FW;FH=f.FH;}
     if(o.light!==false&&cfg.pools!==false){const moody=cfg.mood!==false&&MOODQ();const p=new THREE.Mesh(moody?new THREE.PlaneGeometry(Math.max(FW,FH*.8)*1.75,FH*1.95):new THREE.PlaneGeometry(FW*2.4,FH*2.6),new THREE.MeshBasicMaterial({map:moody?rectPool:pool,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:(cfg.mood===false?(cfg.poolStrength||.35):(cfg.poolStrength||.35)*2.2)}));p.position.set(0,moody?FH*.1:FH*.15,.001);p.raycast=()=>{};g.add(p);}
-    pending++;
-    loader.load(o.file,t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;img.material.map=t;img.material.needsUpdate=true;
-      if(f)f.fit(t.image.width/t.image.height);done();},undefined,done);
+    if(f&&o.a)f.fit(o.a);
+    if(cfg.lazy)img.material.color.set(0x8f8c86);
+    if(!cfg.lazy){pending++;
+      loader.load(o.file,t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;img.material.map=t;img.material.needsUpdate=true;
+        if(f)f.fit(t.image.width/t.image.height);done();},undefined,done);}
     g.position.copy(o.pos);g.lookAt(o.pos.clone().add(o.normal));
     g.traverse(c=>{c.userData.art=g;if(c.isMesh&&!c.material.transparent){c.castShadow=true;}});
     scene.add(g);
-    works.push({g,title:o.title,meta:o.meta||cfg.meta||'',normal:o.normal.clone(),center:o.pos.clone(),size:Math.max(FW,FH*1.25),half:Math.hypot(FW,FH)/2,FW,FH});
+    works.push({g,img,fit:f&&f.fit,a:o.a,file:o.file,series:o.series,tier:0,want:0,title:o.title,meta:o.meta||cfg.meta||'',noHead:o.noHead,normal:o.normal.clone(),center:o.pos.clone(),size:Math.max(FW,FH*1.25),half:Math.hypot(FW,FH)/2,FW,FH});
     return g;
   }
   // ---- gallery bench: solid oak base (two slab ends and a stretcher) under an upholstered leather seat, soft edges ----
@@ -288,7 +309,7 @@ function run(cfg){
     // art lighting after the usual rule: track heads on the ceiling, aimed about 30 degrees from vertical, warm white (about 3000K),
     // even edge to edge with little spill; one head for squarish prints, two for wide ones
     const T30=Math.tan(30*Math.PI/180),up=new THREE.Vector3(0,1,0);
-    works.forEach(w=>{const c=w.center,n=w.normal;const side=new THREE.Vector3().crossVectors(up,n).normalize();
+    works.forEach(w=>{if(w.noHead)return;const c=w.center,n=w.normal;const side=new THREE.Vector3().crossVectors(up,n).normalize();
       const probe=c.clone().addScaledVector(n,1.0);ray.set(probe,up);ray.far=8;const hit=ray.intersectObjects(solids,false)[0];
       const ceil=hit?hit.point.y:c.y+2.2;const fy=Math.min(ceil-.12,c.y+2.6);const out=Math.max(.6,(fy-c.y)*T30);
       const heads=(w.FW/w.FH>1.3)?[-w.FW/4,w.FW/4]:[0];
@@ -305,6 +326,9 @@ function run(cfg){
   const REAL=(()=>{try{const q=new URLSearchParams(location.search).get('real');if(q!=null)return q!=='0';}catch(e){}return cfg.real!==false;})();
   ROOMS.REAL=REAL;
   if(REAL&&ROOMS.realism)ROOMS.realism(ctx,room,cfg);
+  if(cfg.lazy){const c0=room.start.pos,first=works.map(w=>({w,d:w.center.distanceTo(c0)})).filter(o=>room.startSeries?o.w.series===room.startSeries&&o.d<16:o.d<12).sort((a,b)=>a.d-b.d).slice(0,small?5:9);
+    first.forEach(o=>{pending++;fetchPrint(o.w,1,done);});
+    pending++;let once=false;const views0=()=>{if(!once){once=true;done();}};THREE.DefaultLoadingManager.onLoad=views0;THREE.DefaultLoadingManager.onError=views0;}
   // returns {bounds:{x0,x1,z0,z1}, eye, start:{pos,look}, views:[{label,pos,look}]}
   const EYE=room.eye||1.6;
 
@@ -344,13 +368,14 @@ function run(cfg){
   }
   function unfocus(){focused=-1;card.hidden=true;}
   const [prevB,nextB]=card.querySelectorAll('.nav');
-  prevB.onclick=()=>viewWork((focused+works.length-1)%works.length);
-  nextB.onclick=()=>viewWork((focused+1)%works.length);
+  const stepWork=d=>{let i=focused;const s=works[i].series;do{i=(i+d+works.length)%works.length;}while(works[i].series!==s);viewWork(i);};
+  prevB.onclick=()=>stepWork(-1);nextB.onclick=()=>stepWork(1);
   if(works.length<2){prevB.hidden=true;nextB.hidden=true;}
-  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);if(v.then)v.then();};views.appendChild(b);});
+  (room.views||[]).forEach(v=>{const b=el('button',null,v.label);b.type='button';b.onclick=()=>{unfocus();const p=typeof v.pos==='function'?v.pos(camera):v.pos;goPose(p,v.look,true);};views.appendChild(b);});
 
   ROOMS.jump=(p,l)=>{route=[];tgt.pos.set(p[0],EYE,p[2]);cur.pos.copy(tgt.pos);const a=yawPitchTo(cur.pos,new THREE.Vector3(...l));cur.yaw=tgt.yaw=a.yaw;cur.pitch=tgt.pitch=a.pitch;unfocus();hint.classList.add('gone');};
-  ROOMS.camera=camera;ROOMS.works=works;
+  ROOMS.camera=camera;ROOMS.works=works;ROOMS.renderer=renderer;ROOMS.scene=scene;ROOMS.unfocus=unfocus;ROOMS.info=()=>({pos:cur.pos,focused,busy,loaded:works.filter(w=>w.tier).length});
+  ROOMS.go=(pos,look)=>{unfocus();goPose(pos,look,true);};if(room.ready)room.ready({top,views,root,hint,stage});
   function forward(){return new THREE.Vector3(-Math.sin(tgt.yaw),0,-Math.cos(tgt.yaw));}
   function nudge(f,s){route=[];const fw=forward(),sd=new THREE.Vector3(-fw.z,0,fw.x);const dx=fw.x*f+sd.x*s,dz=fw.z*f+sd.z*s;const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.25));for(let i=0;i<n;i++)tryMove(tgt.pos,dx/n,dz/n);tgt.pos.y=EYE;posRate=3.2;}
 
@@ -374,6 +399,7 @@ function run(cfg){
     const r=renderer.domElement.getBoundingClientRect();ndc.set(((x-r.left)/r.width)*2-1,-((y-r.top)/r.height)*2+1);ray.setFromCamera(ndc,camera);
     const hit=ray.intersectObjects(scene.children,true).filter(h=>h.object.visible&&h.object.material&&!h.object.material.transparent)[0];if(!hit)return;
     const art=hit.object.userData.art;if(art){const i=works.findIndex(w=>w.g===art);if(i>=0){viewWork(i);return;}}
+    if(hit.object.userData.act){hit.object.userData.act();return;}
     if(hit.object.name==='floor'){unfocus();routeTo(new THREE.Vector3(hit.point.x,EYE,hit.point.z));posRate=1.8;hint.classList.add('gone');}
   }
   let wheelAcc=0;
@@ -381,12 +407,14 @@ function run(cfg){
   const keys={};
   addEventListener('keydown',e=>{if(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))return;keys[e.key.toLowerCase()]=true;
     if(e.key==='Escape')unfocus();
-    if(focused>=0&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();viewWork((focused+(e.key==='ArrowRight'?1:works.length-1))%works.length);keys[e.key.toLowerCase()]=false;}});
+    if(focused>=0&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();stepWork(e.key==='ArrowRight'?1:-1);keys[e.key.toLowerCase()]=false;}});
   addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
 
   function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.fov=w<h?70:55;camera.updateProjectionMatrix();}
   addEventListener('resize',resize);resize();
 
+  // a guided walk along given points, eyes and all (the stairs)
+  let trip=null;ROOMS.travel=(pts,dur,at,done)=>{unfocus();pts=[cur.pos.clone(),...pts];const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));trip={pts,cum,len:cum[cum.length-1],t:0,dur,at,done};};
   let last=performance.now();
   function frame(now){
     const dt=Math.min(.05,(now-last)/1000);last=now;
@@ -395,14 +423,16 @@ function run(cfg){
     if(keys['w']||(focused<0&&keys['arrowup']))f+=sp;if(keys['s']||(focused<0&&keys['arrowdown']))f-=sp;if(keys['a'])s-=sp;if(keys['d'])s+=sp;
     if(focused<0){if(keys['arrowleft']){tgt.yaw+=1.2*dt;lookRate=6;}if(keys['arrowright']){tgt.yaw-=1.2*dt;lookRate=6;}}
     if(f||s){if(focused>=0)unfocus();nudge(f*2,s*2);hint.classList.add('gone');}
+    if(trip){trip.t+=dt;const u=Math.min(1,trip.t/trip.dur),e=u*u*(3-2*u)*.5+u*.5,L=trip.len*e;let k=1;while(k<trip.cum.length-1&&trip.cum[k]<L)k++;const a=trip.pts[k-1],b=trip.pts[k],q=(L-trip.cum[k-1])/Math.max(1e-6,trip.cum[k]-trip.cum[k-1]);
+      cur.pos.lerpVectors(a,b,q);tgt.pos.copy(cur.pos);route=[];const A=yawPitchTo(a,b);setYaw(A.yaw);tgt.pitch=A.pitch*.55;lookRate=2.4;if(trip.done&&trip.t>trip.at){const f=trip.done;trip.done=null;f();}}
     const kp=reduce?1:1-Math.exp(-dt*posRate), kl=reduce?1:1-Math.exp(-dt*lookRate);
     if(route.length&&cur.pos.distanceTo(tgt.pos)<.45)tgt.pos.copy(route.shift());
     cur.pos.lerp(tgt.pos,kp);cur.yaw+=(tgt.yaw-cur.yaw)*kl;cur.pitch+=(tgt.pitch-cur.pitch)*kl;
     camera.position.copy(cur.pos);camera.rotation.set(cur.pitch,cur.yaw,0);
-    if(room.tick)room.tick(dt,camera);
+    if(cfg.lazy&&started)lazyTick(now);if(room.tick)room.tick(dt,camera);
     renderer.render(scene,camera);requestAnimationFrame(frame);
   }
-  function start(){started=true;if(ROOMS.onStart)ROOMS.onStart();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}
+  function start(){started=true;if(cfg.stillShadows&&renderer.shadowMap.enabled){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;}if(ROOMS.onStart)ROOMS.onStart();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}
   if(pending===0)start();
   setTimeout(()=>{if(!started)start();},8000);
   requestAnimationFrame(frame);
