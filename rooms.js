@@ -223,13 +223,20 @@ function run(cfg){
     const c=new THREE.Color(cfg.printTint||0xdcd8d0);w.img.material.color.copy(c);}
   // a small copy of every print on the floor is loaded at the start and kept, so no frame is ever empty, however far away
   const lowUrl=w=>w.file.replace(/([?&]format=)\d+w/,(m,q)=>q+'500w');let lows=0;
-  function fetchLow(w,cb){w.lowing=true;lows++;lazyLoader.load(lowUrl(w),t=>{lows--;w.lowing=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;w.low=t;
+  function fetchLow(w,cb){w.lowing=true;lows++;lazyLoader.load(lowUrl(w),async t=>{if(t.image.decode)try{await t.image.decode();}catch(e){}lows--;w.lowing=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;w.low=t;
       if(!w.img.material.map){const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.02)){w.a=a;w.fit(a);}put(w,t,0);}if(cb)cb();},undefined,()=>{lows--;w.lowing=false;w.lowFail=(w.lowFail||0)+1;w.lowRetry=performance.now()+2500*w.lowFail;if(cb)cb();});}
   function fetchPrint(w,tier,cb){const u=sizeOf(w,tier);if(w.low&&lowUrl(w)===u){put(w,w.low,tier);if(cb)cb();return;}if(w.tier&&sizeOf(w,w.tier)===u){w.tier=tier;if(cb)cb();return;}
     busy++;w.want=tier;lazyLoader.load(u,t=>{busy--;w.want=0;w.fail=0;t.encoding=THREE.sRGBEncoding;t.anisotropy=ANISO;
       const a=t.image.width/t.image.height;if(w.fit&&(!w.a||Math.abs(a/w.a-1)>.004)){w.a=a;w.fit(a);}if(moving()&&started&&w.img.material.map)late.push([w,t,tier]);else put(w,t,tier);if(cb)cb();},undefined,()=>{busy--;w.want=0;w.fail=(w.fail||0)+1;w.retry=performance.now()+4000*w.fail;if(cb)cb();});}
   let lazyT=0;const late=[];let moving=()=>false;
-  function lazyTick(now){if(moving())return;if(late.length){const [w,t,k]=late.shift();put(w,t,k);return;}if(now-lazyT<250)return;lazyT=now;const p=camera.position;
+  const upload=t=>{if(t&&t.image&&renderer.properties.get(t).__version!==t.version)try{renderer.initTexture(t);}catch(e){}};
+  const fresh=t=>t&&t.image&&t.version>0&&renderer.properties.get(t).__version!==t.version;
+  function warmOne(){let t=null;scene.traverse(o=>{if(t||!o.material)return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{for(const k of ['map','normalMap','roughnessMap','emissiveMap','aoMap','lightMap','alphaMap','bumpMap'])if(!t&&fresh(m[k]))t=m[k];});});if(t)upload(t);return !!t;}
+  function warmAll(){const c=[],g=[];(ROOMS.works||[]).forEach(w=>{if(w.g&&!w.g.visible){w.g.visible=true;g.push(w.g);}});scene.traverse(o=>{if(o.frustumCulled){o.frustumCulled=false;c.push(o);}});
+    renderer.render(scene,camera);c.forEach(o=>o.frustumCulled=true);g.forEach(o=>o.visible=false);}
+  // the small copies keep arriving during a walk, the nearest first
+  function lowTick(){if(lows>5)return;const p=camera.position,now=performance.now();works.filter(w=>!w.low&&!w.lowing&&!(w.lowRetry>now)).sort((a,b)=>a.center.distanceToSquared(p)-b.center.distanceToSquared(p)).slice(0,6-lows).forEach(w=>fetchLow(w));}
+  function lazyTick(now){lowTick();if(moving())return;if(late.length){const [w,t,k]=late.shift();put(w,t,k);return;}if(warmOne())return;if(now-lazyT<250)return;lazyT=now;const p=camera.position;
     if(focused>=0){const w=works[focused];if(w.tier<2&&!w.want&&!(w.retry>now)&&cur.pos.distanceTo(tgt.pos)<1.2)fetchPrint(w,2);}
     const L=works.map((w,i)=>({w,i,d:w.center.distanceTo(p)}));
     L.forEach(({w,i,d})=>{if(w.want)return;
@@ -237,7 +244,6 @@ function run(cfg){
       else if(w.tier===2&&i!==focused&&d>6&&sizeOf(w,1)!==sizeOf(w,2))w.tier=2.5;});
     // give the sharp copy back once you have walked away
     L.filter(o=>o.w.tier===2.5&&!o.w.want).slice(0,1).forEach(({w})=>{w.tier=3;fetchPrint(w,1);});
-    if(lows<6)L.filter(({w})=>!w.low&&!w.lowing&&!(w.lowRetry>now)).sort((a,b)=>a.d-b.d).slice(0,6-lows).forEach(({w})=>fetchLow(w));
     if(busy>=4)return;L.filter(o=>!o.w.tier&&!o.w.want&&o.d<NEAR&&!(o.w.retry>now)).sort((a,b)=>a.d-b.d).slice(0,4-busy).forEach(o=>fetchPrint(o.w,1));}
   const works=[];let pending=0,started=false;
   function done(){if(--pending<=0&&!started)start();}
@@ -504,7 +510,7 @@ function run(cfg){
     if(cfg.lazy&&started)lazyTick(now);if(room.tick)room.tick(dt,camera);
     renderer.render(scene,camera);requestAnimationFrame(frame);
   }
-  function start(){started=true;if(cfg.stillShadows&&renderer.shadowMap.enabled){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;}if(ROOMS.onStart)ROOMS.onStart();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}
+  function start(){started=true;if(cfg.stillShadows&&renderer.shadowMap.enabled){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;}if(ROOMS.onStart)ROOMS.onStart();warmAll();loading.classList.add('done');setTimeout(()=>hint.classList.add('gone'),9000);}
   if(pending===0)start();
   setTimeout(()=>{if(!started)start();},8000);
   requestAnimationFrame(frame);
